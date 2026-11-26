@@ -28,6 +28,7 @@ export interface TrackMapOptions {
   onPick?(lat: number, lon: number): void
   pickActive?(): boolean
   background?(): TileSource | null
+  showTrace?(): boolean
   follow?: boolean
 }
 
@@ -133,7 +134,7 @@ export function mountTrackMap(host: HTMLElement, opts: TrackMapOptions) {
 
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
-    {
+    if (opts.showTrace?.() ?? true) {
       const all = new Path2D()
       trace(0, t.n - 1, () => all)
       if (bg) {

@@ -43,6 +43,8 @@ export const TrackMapPanel = memo(function TrackMapPanel({
   const beaconRef = useRef(beacon)
   const background = useMapSource()
   const backgroundRef = useRef(background)
+  const showTrace = !panel.hideTrace
+  const showTraceRef = useRef(showTrace)
 
   const colorId = panel.channelIds[0] ?? ''
   const colorCh = session.byId.get(colorId)
@@ -80,6 +82,7 @@ export const TrackMapPanel = memo(function TrackMapPanel({
       beacon: () => beaconRef.current,
       pickActive: () => pickRef.current,
       background: () => backgroundRef.current,
+      showTrace: () => showTraceRef.current,
       onPick: (lat, lon) => {
         updateTrack({ beacon: { lat, lon } })
         setPicking(false)
@@ -103,8 +106,9 @@ export const TrackMapPanel = memo(function TrackMapPanel({
     pickRef.current = picking
     beaconRef.current = beacon
     backgroundRef.current = background
+    showTraceRef.current = showTrace
     redrawRef.current()
-  }, [beacon, picking, background])
+  }, [beacon, picking, background, showTrace])
 
   return (
     <PanelFrame
@@ -129,6 +133,23 @@ export const TrackMapPanel = memo(function TrackMapPanel({
               <span className="h-2 w-16 rounded-sm" style={{ background: RAMP_CSS }} />
               <span ref={hiRef} />
             </span>
+          )}
+          {gps && (
+            <button
+              type="button"
+              className={showTrace ? toolbarButtonActive : toolbarButton}
+              aria-pressed={showTrace}
+              title="Show the whole session's trace in grey under the laps in view"
+              onClick={() =>
+                dispatch({
+                  type: 'setPanel',
+                  panelId: panel.id,
+                  patch: { hideTrace: showTrace },
+                })
+              }
+            >
+              All laps
+            </button>
           )}
           {gps && (
             <button

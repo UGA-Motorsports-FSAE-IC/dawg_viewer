@@ -320,6 +320,9 @@ The map projects GPS to metres around the track's centre (equirectangular is
 exact enough over a few km). Drawing skips points less than ~1 px from the
 last drawn one, and a coloured trace is drawn as 24 paths, one per colour
 bucket, instead of one stroke per segment, so a whole outing redraws quickly.
+The whole session's trace is drawn in grey under the highlights unless the
+optional `showTrace()` returns false; the Viewer's map panel sets it from the
+panel's `hideTrace` flag (the **All laps** button).
 
 ### Map backgrounds (plot/tiles.ts, state/mapBackground.ts)
 

@@ -10,6 +10,7 @@ export interface Panel {
   fftSize?: number
   envelope?: boolean
   fullY?: boolean
+  hideTrace?: boolean
   yBounds?: Record<string, [number, number]>
   xyBounds?: { x?: [number, number]; y?: [number, number] }
   gMode?: 'combined' | 'lateral'
