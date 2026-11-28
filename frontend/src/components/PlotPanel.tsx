@@ -1,6 +1,11 @@
 import { memo, useEffect, useMemo, useRef, type Dispatch } from 'react'
 import { channelTitle, type Session } from '../data/session'
 import { mountPlot, type MountedPlot, type PlotSeries } from '../plot/mountPlot'
+import type { ChannelMeta } from '../../bindings/dawg_viewer/internal/config/models'
+import type { Limits } from '../data/limits'
+import { useInfo } from '../live/connection'
+import { cachedRawColumn, RAW_UNIT, rawInverter, rawLimits, type RawFn } from '../data/rawView'
+import { useRawChannels } from '../state/rawChannels'
 import type { ViewSync } from '../plot/sync'
 import type { LayoutAction, Panel } from '../state/layout'
 import type { XView } from '../viewer/xview'
@@ -19,6 +24,10 @@ interface Props {
 
 const NO_VALUE = '–'
 
+// Only the limit fields, so other profile edits don't rebuild the plot.
+const limitsOf = (m: ChannelMeta | null | undefined): Limits | undefined =>
+  m ? { warnMin: m.warnMin, warnMax: m.warnMax, critMin: m.critMin, critMax: m.critMax } : undefined
+
 export const PlotPanel = memo(function PlotPanel({
   panel,
   index,
@@ -33,14 +42,32 @@ export const PlotPanel = memo(function PlotPanel({
   const plotRef = useRef<MountedPlot | null>(null)
   const valueEls = useRef(new Map<string, HTMLSpanElement>())
 
+  const rawNames = useRawChannels()
+  const live = useInfo()
+  const calibrations = live?.calibrations
+  // Channels switched to raw, with their inverters; matched by name like limits.
+  const raws = useMemo(() => {
+    const m = new Map<string, RawFn>()
+    for (const n of rawNames) {
+      const inv = rawInverter(calibrations?.[n])
+      if (inv) m.set(n, inv)
+    }
+    return m
+  }, [rawNames, calibrations])
   const channels = useMemo(
     () =>
-      panel.channelIds.flatMap(
-        (id) => session.byId.get(id) ?? extraChannels?.find((c) => c.id === id) ?? [],
-      ),
-    [panel.channelIds, session, extraChannels],
+      panel.channelIds.flatMap((id) => {
+        const ch = session.byId.get(id) ?? extraChannels?.find((c) => c.id === id)
+        if (!ch) return []
+        const inv = raws.get(ch.name)
+        return inv
+          ? { ...ch, data: cachedRawColumn(ch.data, inv), unit: RAW_UNIT, precision: 0 }
+          : ch
+      }),
+    [panel.channelIds, session, extraChannels, raws],
   )
   const series = useMemo(() => view.series(channels), [view, channels])
+  const metas = live?.channels
 
   const latest = useRef({ view, series })
   useEffect(() => {
@@ -53,6 +80,9 @@ export const PlotPanel = memo(function PlotPanel({
       unit: s.channel.unit || channelTitle(s.channel),
       color: s.color,
       dash: s.dash,
+      limits: raws.has(s.channel.name)
+        ? rawLimits(limitsOf(metas?.[s.channel.name]), raws.get(s.channel.name)!)
+        : limitsOf(metas?.[s.channel.name]),
     })),
   )
   const structure = useMemo(() => JSON.parse(seriesKey) as PlotSeries[], [seriesKey])

@@ -93,9 +93,10 @@ calibrations:
   GearRaw:
     type: gear
 
-# How channels are shown. Pinned channels get a card at the top of the live
-# view, in "order". Optional: label, unit, precision, large, and the
-# warn_min/warn_max/crit_min/crit_max thresholds that colour a card.
+# How channels are shown. Pinned channels are shown as numbers at the top of
+# the live view, in "order". Optional: label, unit, precision, large, and the
+# warn_min/warn_max/crit_min/crit_max limits: a value past one turns amber or
+# red, moves to the top of the channel list and gets a chip above the plots.
 channels:
   RPM:      { label: RPM,           precision: 0, pinned: true, large: true, order: 0 }
   VSS:      { label: Speed,         precision: 1, pinned: true, large: true, order: 1 }

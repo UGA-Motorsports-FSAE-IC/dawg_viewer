@@ -269,3 +269,27 @@ func TestParseCar(t *testing.T) {
 		t.Fatalf("err = %v, want it to say the file has no car block", err)
 	}
 }
+
+func TestSaveChannelLimits(t *testing.T) {
+	path := writeProfile(t, profileYAML)
+	f := func(v float64) *float64 { return &v }
+	if err := SaveChannel(path, "CLT1", ChannelMeta{WarnMax: f(100), CritMax: f(108)}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if m := loadProfile(t, path).Channels["CLT1"]; m.WarnMax == nil || *m.WarnMax != 100 || *m.CritMax != 108 || m.WarnMin != nil {
+		t.Fatalf("limits not saved: %+v", m)
+	}
+	for _, bad := range []ChannelMeta{
+		{WarnMax: f(110), CritMax: f(100)},
+		{CritMin: f(12.5), WarnMin: f(12)},
+		{WarnMin: f(90), WarnMax: f(80)},
+		{WarnMax: f(100), CritMax: f(100)},
+	} {
+		if err := SaveChannel(path, "CLT1", bad, nil); err == nil {
+			t.Errorf("saved %+v", bad)
+		}
+	}
+	if m := loadProfile(t, path).Channels["CLT1"]; *m.WarnMax != 100 {
+		t.Fatalf("a refused save changed the file: %+v", m)
+	}
+}

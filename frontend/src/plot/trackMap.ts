@@ -1,6 +1,7 @@
 import { validFix, type Beacon } from '../analysis/track'
 import { FONT, MUTED, mountCanvas, rampColor, SLOT_COLORS } from './canvas'
 import { drawAttribution, drawTiles, type TileSource } from './tiles'
+import { wheelStep } from './wheelStep'
 
 const RAD = Math.PI / 180
 const EARTH_R = 6371008.8
@@ -231,15 +232,21 @@ export function mountTrackMap(host: HTMLElement, opts: TrackMapOptions) {
   let drag: { x: number; y: number; cx: number; cy: number; moved: boolean } | null = null
   const onWheel = (e: WheelEvent) => {
     e.preventDefault()
-    if (scale <= 0) return
+    const step = wheelStep(e)
+    if (scale <= 0 || !step) return
+    userMoved = true
+    if (step.kind === 'pan') {
+      cx += (step.fraction * size.w) / scale
+      redraw()
+      return
+    }
     const r = cv.getBoundingClientRect()
     const mx = e.clientX - r.left
     const my = e.clientY - r.top
     const before = { x: (mx - size.w / 2) / scale + cx, y: -(my - size.h / 2) / scale + cy }
-    scale *= e.deltaY < 0 ? 1.25 : 0.8
+    scale /= step.factor
     cx = before.x - (mx - size.w / 2) / scale
     cy = before.y + (my - size.h / 2) / scale
-    userMoved = true
     redraw()
   }
   const onDown = (e: PointerEvent) => {

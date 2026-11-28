@@ -7,15 +7,6 @@ export function formatValue(v: number | undefined, meta: ChannelMeta | undefined
   return v.toFixed(meta?.precision ?? 2)
 }
 
-export type Level = 'ok' | 'warn' | 'crit'
-
-export function level(v: number | undefined, m: ChannelMeta | undefined): Level {
-  if (v === undefined || !m) return 'ok'
-  if ((m.critMin != null && v < m.critMin) || (m.critMax != null && v > m.critMax)) return 'crit'
-  if ((m.warnMin != null && v < m.warnMin) || (m.warnMax != null && v > m.warnMax)) return 'warn'
-  return 'ok'
-}
-
 export function ageColor(age: number | undefined): string {
   if (age === undefined) return '#3f3f46'
   const a = Math.max(0, age)

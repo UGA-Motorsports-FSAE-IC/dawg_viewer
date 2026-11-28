@@ -12,6 +12,7 @@ import {
   toRaw,
   type Point,
 } from '../data/calibration'
+import { LIMIT_KEYS, parseLimits, type LimitKey } from '../data/limits'
 import { CHANNEL_COLORS } from '../data/session'
 import { info, useInfo } from '../live/connection'
 import { toolbarButton, toolbarButtonActive } from '../ui'
@@ -68,6 +69,14 @@ const field =
   'rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-red-500'
 const label = 'text-[11px] tracking-wider text-zinc-500 uppercase'
 
+// In the order of the values they apply to, low to high.
+const LIMIT_TITLES: [LimitKey, string, string][] = [
+  ['critMin', 'Critical below', 'text-red-400'],
+  ['warnMin', 'Warning below', 'text-amber-300'],
+  ['warnMax', 'Warning above', 'text-amber-300'],
+  ['critMax', 'Critical above', 'text-red-400'],
+]
+
 const num = (s: string) => (s.trim() === '' ? NaN : Number(s))
 const fmt = (v: number | undefined, p = 4) =>
   v === undefined || !Number.isFinite(v) ? '–' : Number(v.toPrecision(p + 2)).toString()
@@ -83,6 +92,13 @@ export function ChannelEditor(props: ChannelEditorProps) {
   const [color, setColor] = useState(meta?.color ?? '')
   const [unit, setUnit] = useState(meta?.unit ?? '')
   const [precision, setPrecision] = useState(String(meta?.precision ?? props.precision))
+  const [limitText, setLimitText] = useState<Record<LimitKey, string>>(
+    () =>
+      Object.fromEntries(
+        LIMIT_KEYS.map((k) => [k, meta?.[k] == null ? '' : String(meta[k])]),
+      ) as Record<LimitKey, string>,
+  )
+  const limits = useMemo(() => parseLimits(limitText), [limitText])
   const [mode, setMode] = useState<CalMode>(initialMode(cal))
   const [gain, setGain] = useState(cal?.type === 'linear' ? String(gainOf(cal)) : '1')
   const [offset, setOffset] = useState(cal?.type === 'linear' ? String(cal.add) : '0')
@@ -223,6 +239,10 @@ export function ChannelEditor(props: ChannelEditorProps) {
       setError(next.problem)
       return
     }
+    if (limits.problem) {
+      setError(limits.problem)
+      return
+    }
     const p = num(precision)
     const m: ChannelMeta = {
       ...(meta ?? { order: 0 }),
@@ -234,6 +254,7 @@ export function ChannelEditor(props: ChannelEditorProps) {
         Number.isFinite(p) && (meta?.precision != null || p !== props.precision)
           ? Math.max(0, Math.min(6, Math.round(p)))
           : meta?.precision,
+      ...limits.values,
     }
     const after = props.canCalibrate ? next.cal : (cal ?? null)
     setSaving(true)
@@ -384,6 +405,31 @@ export function ChannelEditor(props: ChannelEditorProps) {
                 />
               </label>
             </div>
+          </section>
+
+          <section className="space-y-2 border-t border-zinc-800 pt-3">
+            <h3 className={label}>Warning limits</h3>
+            <p className="text-zinc-500">
+              Past a warning limit the channel turns amber, past a critical one red, and it moves to
+              the top of the list. Leave a box empty for no limit. Limits are{' '}
+              {unit || props.unit ? `in ${unit || props.unit}` : 'in the value as shown'}
+              {props.canCalibrate ? ', after calibration' : ''}.
+            </p>
+            <div className="grid grid-cols-4 gap-2">
+              {LIMIT_TITLES.map(([k, text, tone]) => (
+                <label key={k} className="flex flex-col gap-1">
+                  <span className={tone}>{text}</span>
+                  <input
+                    aria-label={text}
+                    inputMode="decimal"
+                    className={`${field} w-full`}
+                    value={limitText[k]}
+                    onChange={(e) => setLimitText((t) => ({ ...t, [k]: e.target.value }))}
+                  />
+                </label>
+              ))}
+            </div>
+            {limits.problem && <p className="text-amber-300">{limits.problem}</p>}
           </section>
 
           {props.canCalibrate && (
@@ -675,7 +721,7 @@ export function ChannelEditor(props: ChannelEditorProps) {
                 : toolbarButton
             }
             disabled={saving}
-            title="Clear this sensor's title, colour, group, unit, decimals, car-map spot and calibration (dashboard cards and warning limits stay)"
+            title="Clear this sensor's title, colour, group, unit, decimals, car-map spot and calibration (pinning and warning limits stay)"
             onClick={() => void reset()}
             onBlur={() => setResetArmed(false)}
           >

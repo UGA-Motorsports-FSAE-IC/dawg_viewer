@@ -5,7 +5,16 @@ import { mountPlot, type MountedPlot } from '../plot/mountPlot'
 import type { ViewSync } from '../plot/sync'
 import type { LayoutAction, Panel } from '../state/layout'
 import type { BentoSize } from '../state/liveBento'
-import { colorFor, onLiveFrame, store } from './connection'
+import {
+  formatRaw,
+  RAW_UNIT,
+  rawColumnInto,
+  rawInverter,
+  rawLimits,
+  type RawFn,
+} from '../data/rawView'
+import { useRawChannels } from '../state/rawChannels'
+import { colorFor, onLiveFrame, store, useInfo } from './connection'
 import { formatValue } from './format'
 
 interface Props {
@@ -22,8 +31,31 @@ interface Props {
   onSize?: (size: BentoSize) => void
 }
 
-function plotData(names: string[]): uPlot.AlignedData {
-  return [store.times(), ...names.map((n) => store.column(n) ?? new Float64Array(store.length))]
+type Raws = ReadonlyMap<string, RawFn>
+
+// A channel switched to raw plots its calibrated column run backwards, into a
+// buffer kept per channel so a frame doesn't allocate a new column.
+function plotData(names: string[], raws: Raws, bufs: Map<string, Float64Array>): uPlot.AlignedData {
+  return [
+    store.times(),
+    ...names.map((n) => {
+      const col = store.column(n)
+      if (!col) return new Float64Array(store.length)
+      const inv = raws.get(n)
+      if (!inv) return col
+      let buf = bufs.get(n)
+      if (!buf || buf.length < col.length) {
+        buf = new Float64Array(Math.max(col.length, (buf?.length ?? 0) * 2))
+        bufs.set(n, buf)
+      }
+      return rawColumnInto(col, inv, buf)
+    }),
+  ]
+}
+
+const shown = (n: string, v: number | undefined, raws: Raws, metas: Props['metas']) => {
+  const inv = raws.get(n)
+  return inv ? formatRaw(v === undefined ? undefined : inv(v)) : formatValue(v, metas[n])
 }
 
 export const LivePlotPanel = memo(function LivePlotPanel({
@@ -46,30 +78,47 @@ export const LivePlotPanel = memo(function LivePlotPanel({
   const namesKey = panel.channelIds.filter((n) => known.has(n)).join('\n')
   const names = useMemo(() => (namesKey ? namesKey.split('\n') : []), [namesKey])
   const waiting = panel.channelIds.filter((n) => !known.has(n))
+  // Which of this plot's channels show raw; the key keeps the plot from
+  // rebuilding when other channels are switched.
+  const rawNames = useRawChannels()
+  const live = useInfo()
+  const rawKey = names
+    .filter((n) => rawNames.includes(n) && rawInverter(live?.calibrations?.[n]))
+    .join('\n')
+  const calibrations = live?.calibrations
+  const raws = useMemo<Raws>(
+    () =>
+      new Map((rawKey ? rawKey.split('\n') : []).map((n) => [n, rawInverter(calibrations?.[n])!])),
+    [rawKey, calibrations],
+  )
 
   useEffect(() => {
     const host = hostRef.current
     if (!host || names.length === 0) return
 
     let cursorIdx: number | null = null
+    const bufs = new Map<string, Float64Array>()
     const showValues = () => {
       const i = cursorIdx ?? store.length - 1
       for (const n of names) {
         const el = valueEls.current.get(n)
-        if (el) el.textContent = formatValue(i >= 0 ? store.column(n)?.[i] : undefined, metas[n])
+        if (el) el.textContent = shown(n, i >= 0 ? store.column(n)?.[i] : undefined, raws, metas)
       }
     }
 
     const plot = mountPlot(host, {
       series: names.map((n) => ({
         name: metas[n]?.label || n,
-        unit: metas[n]?.unit || n,
+        unit: raws.has(n) ? RAW_UNIT : metas[n]?.unit || n,
         color: colorFor(n),
+        limits: raws.has(n) ? rawLimits(metas[n] ?? undefined, raws.get(n)!) : metas[n],
       })),
-      data: plotData(names),
+      data: plotData(names, raws, bufs),
       sync,
       bounds: () => store.bounds(),
       minSpan: 0.05,
+      // The plotted value is already raw for a raw channel.
+      tagValue: (i, v) => (raws.has(names[i]) ? formatRaw(v) : formatValue(v, metas[names[i]])),
       onCursor: (idx) => {
         cursorIdx = idx
         showValues()
@@ -77,7 +126,7 @@ export const LivePlotPanel = memo(function LivePlotPanel({
     })
     showValues()
     const off = onLiveFrame(() => {
-      plot.update(plotData(names))
+      plot.update(plotData(names, raws, bufs))
       showValues()
     })
     plotRef.current = plot
@@ -86,15 +135,15 @@ export const LivePlotPanel = memo(function LivePlotPanel({
       off()
       plot.destroy()
     }
-  }, [names, metas, sync])
+  }, [names, metas, sync, raws])
 
   const spikeFree = !panel.fullY
   useEffect(() => {
     plotRef.current?.setSpikeFree(spikeFree)
-  }, [spikeFree, names, metas, sync])
+  }, [spikeFree, names, metas, sync, raws])
   useEffect(
     () => plotRef.current?.setYBounds(panel.yBounds ?? {}),
-    [panel.yBounds, names, metas, sync],
+    [panel.yBounds, names, metas, sync, raws],
   )
 
   return (
@@ -129,7 +178,9 @@ export const LivePlotPanel = memo(function LivePlotPanel({
               >
                 --
               </span>
-              {metas[n]?.unit && <span className="text-zinc-500">{metas[n]?.unit}</span>}
+              {(raws.has(n) || metas[n]?.unit) && (
+                <span className="text-zinc-500">{raws.has(n) ? RAW_UNIT : metas[n]?.unit}</span>
+              )}
               <button
                 type="button"
                 aria-label={`Remove ${n}`}

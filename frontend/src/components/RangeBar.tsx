@@ -1,11 +1,12 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { Range, ViewSync } from '../plot/sync'
+import { barSegments, placeMarks, type BarMarker } from './barSegments'
 
 interface Props {
   sync: ViewSync
   bounds: () => [number, number] | null
   subscribe?: (fn: () => void) => () => void
-  markers?: number[]
+  markers?: BarMarker[]
   minSpan?: number
 }
 
@@ -14,6 +15,9 @@ const EDGE_PX = 7
 export function RangeBar({ sync, bounds, subscribe, markers, minSpan = 0 }: Props) {
   const trackRef = useRef<HTMLDivElement>(null)
   const thumbRef = useRef<HTMLDivElement>(null)
+  const paintRef = useRef<(() => void) | null>(null)
+  // New markers render unplaced; place them before the browser paints.
+  useLayoutEffect(() => paintRef.current?.(), [markers])
 
   useEffect(() => {
     const track = trackRef.current
@@ -36,11 +40,13 @@ export function RangeBar({ sync, bounds, subscribe, markers, minSpan = 0 }: Prop
         return
       }
       const span = b[1] - b[0]
+      placeMarks(track, b)
       thumb.style.display = ''
       thumb.style.left = `${((r.min - b[0]) / span) * 100}%`
       thumb.style.width = `${Math.max(0.5, ((r.max - r.min) / span) * 100)}%`
     }
     paint()
+    paintRef.current = paint
     const offRange = sync.onRange(paint)
     const offData = subscribe?.(paint)
 
@@ -59,6 +65,7 @@ export function RangeBar({ sync, bounds, subscribe, markers, minSpan = 0 }: Prop
 
     let drag: { mode: 'move' | 'min' | 'max'; at: number; start: Range } | null = null
     const onDown = (e: PointerEvent) => {
+      if ((e.target as HTMLElement).closest('[data-segment]')) return
       const b = bounds()
       const r = current()
       if (!b || !r) return
@@ -122,6 +129,7 @@ export function RangeBar({ sync, bounds, subscribe, markers, minSpan = 0 }: Prop
     track.addEventListener('wheel', onWheel, { passive: false })
     track.addEventListener('keydown', onKey)
     return () => {
+      paintRef.current = null
       offRange()
       offData?.()
       track.removeEventListener('pointerdown', onDown)
@@ -133,7 +141,8 @@ export function RangeBar({ sync, bounds, subscribe, markers, minSpan = 0 }: Prop
     }
   }, [sync, bounds, subscribe, minSpan])
 
-  const b = bounds()
+  // Segments end at the data's end; the last one follows it as Live data grows.
+  const segments = markers ? barSegments(markers, Infinity) : []
   return (
     <div className="shrink-0 border-t border-zinc-800 bg-zinc-950 py-1 pr-[70px] pl-[70px]">
       <div
@@ -144,17 +153,42 @@ export function RangeBar({ sync, bounds, subscribe, markers, minSpan = 0 }: Prop
         aria-valuenow={0}
         tabIndex={0}
         title="Drag to slide, drag an end to zoom, arrow keys to nudge"
-        className="relative h-3.5 rounded-sm bg-zinc-900 outline-none focus-visible:ring-1 focus-visible:ring-red-500"
+        className={`relative rounded-sm bg-zinc-900 outline-none focus-visible:ring-1 focus-visible:ring-red-500 ${
+          segments.length > 0 ? 'h-5' : 'h-3.5'
+        }`}
       >
-        {b &&
-          b[1] > b[0] &&
-          markers?.map((m, i) => (
-            <span
-              key={i}
-              className="absolute top-0 h-full w-px bg-yellow-400/40"
-              style={{ left: `${((m - b[0]) / (b[1] - b[0])) * 100}%` }}
-            />
-          ))}
+        {/* Positions are set by placeMarks on every paint, since Live bounds move. */}
+        {markers?.map((m, i) => (
+          <span
+            key={i}
+            data-mark={m.x}
+            className="absolute top-0 hidden h-full w-px bg-yellow-400/40"
+          />
+        ))}
+        {segments.map((s) => (
+          // The segment itself lets presses through to the bar so it can still be
+          // dragged; only the small label is clickable. The label starts past
+          // EDGE_PX so the thumb's resize edges stay reachable.
+          <span
+            key={`${s.label}@${s.from}`}
+            data-from={s.from}
+            data-to={s.to}
+            className="pointer-events-none absolute inset-y-0 z-10 hidden overflow-hidden"
+          >
+            <button
+              type="button"
+              data-segment
+              title={`Zoom to ${s.label}`}
+              className="pointer-events-auto absolute top-0.5 left-2 cursor-zoom-in rounded-sm px-0.5 text-[10px] leading-4 whitespace-nowrap text-yellow-300/80 hover:bg-zinc-800 hover:text-yellow-200"
+              onClick={() => {
+                const b = bounds()
+                sync.setRange({ min: s.from, max: Math.min(s.to, b ? b[1] : s.to) })
+              }}
+            >
+              {s.label}
+            </button>
+          </span>
+        ))}
         <div
           ref={thumbRef}
           className="absolute top-0 h-full rounded-sm border border-zinc-500 bg-zinc-600/50 hover:bg-zinc-500/60"

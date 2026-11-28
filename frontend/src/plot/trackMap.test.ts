@@ -69,3 +69,75 @@ describe('track map whole-session trace', () => {
     expect(strokes.length).toBeGreaterThan(0)
   })
 })
+
+describe('track map wheel', () => {
+  function mount() {
+    vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => {
+      fn(0)
+      return 0
+    })
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      recordingContext([]) as never,
+    )
+    const host = document.createElement('div')
+    Object.defineProperty(host, 'clientWidth', { value: 400 })
+    Object.defineProperty(host, 'clientHeight', { value: 300 })
+    let mid: [number, number] = [0, 0]
+    let corner: [number, number] = [0, 0]
+    const onPick = vi.fn()
+    const map = mountTrackMap(host, {
+      track: () => ({ lat, lon, n }),
+      highlights: () => [],
+      cursor: () => [],
+      beacon: () => null,
+      pickActive: () => true,
+      onPick,
+    })
+    const canvases = host.querySelectorAll('canvas')
+    const cv = canvases[canvases.length - 1]
+    cv.setPointerCapture = () => {}
+    // Picks far from the trace return the map position under the pointer.
+    const at = (clientX: number, clientY: number): [number, number] => {
+      cv.dispatchEvent(new MouseEvent('pointerdown', { clientX, clientY }))
+      cv.dispatchEvent(new MouseEvent('pointerup', { clientX, clientY }))
+      return onPick.mock.lastCall as [number, number]
+    }
+    const view = () => {
+      mid = at(200, 150)
+      corner = at(1000, 150)
+      return { lon: mid[1], span: corner[1] - mid[1] }
+    }
+    const wheel = (init: WheelEventInit) =>
+      cv.dispatchEvent(new WheelEvent('wheel', { clientX: 200, clientY: 150, ...init }))
+    return { map, view, wheel }
+  }
+
+  it('zooms by scroll distance, like the plots', () => {
+    const { map, view, wheel } = mount()
+    const before = view()
+    for (let i = 0; i < 25; i++) wheel({ deltaY: -4 })
+    const after = view()
+    expect(after.span / before.span).toBeCloseTo(0.8)
+    expect(after.lon).toBeCloseTo(before.lon)
+    map.destroy()
+  })
+
+  it('pans on a sideways swipe without zooming', () => {
+    const { map, view, wheel } = mount()
+    const before = view()
+    wheel({ deltaX: 100 })
+    const after = view()
+    expect(after.span).toBeCloseTo(before.span)
+    // A tenth of the 400 px wide map; span covers 800 px.
+    expect((after.lon - before.lon) / before.span).toBeCloseTo(40 / 800)
+    map.destroy()
+  })
+
+  it('does nothing for a wheel event with no movement', () => {
+    const { map, view, wheel } = mount()
+    const before = view()
+    wheel({})
+    expect(view()).toEqual(before)
+    map.destroy()
+  })
+})

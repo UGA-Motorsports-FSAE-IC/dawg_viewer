@@ -142,7 +142,7 @@ Each address must start with `http://` or `https://`; anything else is reported 
 | `rename` | signal id → name, overriding what the device sends |
 | `combine` | `{ name, hi, lo }`: add two channels into one |
 | `calibrations` | channel name → `linear` (mult/div/add), `poly` (`coeffs` a₀…aₙ, value = a₀ + a₁·raw + …; optional `points` and `degree` it was fitted from), `table` (`points` [[raw, value], …], straight lines between them), `steinhart_f` (3 points, r_fixed, adc_max) or `gear` (gear-position sensor ADC → gear; see below) |
-| `channels` | channel name → `label`, `unit`, `precision`, `color` (`#rrggbb`), `group` (heading in the channel list), `pos` (`[x, y]` spot on the car map, 0–1 from the left and from the front), `pinned`, `large`, `order`, `warn_min/max`, `crit_min/max` |
+| `channels` | channel name → `label`, `unit`, `precision`, `color` (`#rrggbb`), `group` (heading in the channel list), `pos` (`[x, y]` spot on the car map, 0–1 from the left and from the front), `pinned` (shown as a number above the live plots), `large` (a bigger number), `order`, `warn_min`, `warn_max`, `crit_min`, `crit_max` (see [Warning limits](#warning-limits)) |
 | `car` | car specs for the analysis tools: `mass`, `wheelbase`, `cg_height`, `rear_weight` (0–1), `tire_radius`, `tire_mu`, `primary`, `gears` (list), `final_drive`, `redline`, `launch_gear`, `slip_low`, `slip_high` (0–1), `target_g`, `cla` and `cda` (m², 0 = no aero), `aero_front` (front share of downforce, 0–1), `air_density` (kg/m³). Missing values use typical FSAE numbers, except `cla`, `cda` and `target_g`, where 0 means not set. The simulator adds more keys; see [Simulator inputs](#simulator-inputs). |
 
 Unknown keys are reported as errors (catches typos). A broken profile is
@@ -196,6 +196,33 @@ For `devices/uno_q_sim.yaml` use `port: 8080`, and add the two commands to
     Enable_FileServer:  { id: 6, data: 1 }
     Disable_FileServer: { id: 6, data: 0 }
 ```
+
+### Warning limits
+
+Set limits under a channel in `channels:`. Each of `warn_min`, `warn_max`,
+`crit_min` and `crit_max` is optional, so a channel can have only an upper
+or only a lower limit:
+
+```yaml
+channels:
+  OilTemp: { label: Oil Temp, precision: 1, pinned: true, order: 5, warn_max: 105, crit_max: 115 }
+  CLT1:    { label: Coolant Temp, precision: 1, pinned: true, order: 3, warn_max: 100, crit_max: 108 }
+  BatV:    { label: Battery, precision: 1, unit: V, order: 13, warn_min: 12.5, crit_min: 11.8 }
+```
+
+Limits are in the units the app shows, that is after any calibration. A value
+exactly on a limit counts as in range; past a `warn_` limit it is a warning,
+past a `crit_` limit it is critical, so each `crit_` limit must be outside its
+`warn_` limit, and each low limit below the high ones. Saving from the app
+refuses limits in the wrong order. A profile edited by hand isn't checked when
+it loads: there a `warn_min` above `warn_max` marks every value as a warning.
+
+A channel past a limit is shown amber (warning) or red (critical), moves to
+the top of its group in the channel list, and gets a chip above the live
+plots. Its range bar and plots are shaded with the limits. The shipped
+profiles set no limits. Set them in the app with the channel editor (the ✎
+next to a channel in the list), under Warning limits, or in the profile file;
+the editor writes them to the profile.
 
 ### Fitted calibrations (`poly`, `table`)
 

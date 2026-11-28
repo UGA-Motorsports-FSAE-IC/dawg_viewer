@@ -4,7 +4,7 @@ React + TypeScript + Tailwind, built with Vite, plots drawn with uPlot.
 
 ```
 src/App.tsx        tabs (Live / Logs / Viewer / Sim / Car / Settings)
-src/live/          live view: connection, store, follow mode, cards, plots, status bar
+src/live/          live view: connection, store, follow mode, top strip, plots, status bar
 src/views/         LiveView, LogsView, ViewerView, SimView, CarView, SettingsView
 src/viewer/        pure session analysis plus focused React controllers
 src/analysis/      pure numerical stages; analysis/sim/ is the vehicle simulation
@@ -28,7 +28,7 @@ The selection persists between launches; item order and sizing are session-local
 Data arrives 20 times a second and the cursor moves at pointer rate. Routing
 those through React state would re-render the tree every time. So:
 
-- values, card colours, legend readouts and plot data are written straight to
+- values, limit colours, legend readouts and plot data are written straight to
   the DOM or handed straight to uPlot from store subscriptions;
 - React re-renders only for slow-changing things: status (2/s), the channel
   list, profile info and plot layout.
@@ -71,7 +71,7 @@ their precision).
 - `times()` and `column()` return views that are only valid until the next
   append.
 - `lastUpdate(name)` is the time of the newest row that actually carried the
-  channel (not a repeated value); cards use it for their age colour.
+  channel (not a repeated value); the top strip uses it for its age dots.
 
 ## live/follow.ts — follow mode
 
@@ -96,9 +96,27 @@ hooks, and the "same range" check stops the echo.
   the scale key).
 - Only the first two units get an axis (left, right). Every plot reserves the
   same gutters so x positions line up across panels; more axes would shift
-  the plot area.
+  the plot area. A plot takes any number of units: `innerAxes`
+  (plot/innerAxes.ts) draws the scale of each unit past the second just
+  inside the plot's left and right edges (third left, fourth right, then
+  further in), in the colour of its first trace, with `niceTicks` for round
+  values. Drawing them inside keeps the plot area the same as the other
+  plots'. They have no tick marks, which read as minus signs.
+- `limitBands` (plot/limitBands.ts) shades the part of a scale past a series'
+  warn/crit limits and draws a dashed line at each limit, under the traces.
+  Only the first scale with limits is drawn; bands from two scales overlap
+  and can't be told apart. Live passes the profile's limits; Viewer passes
+  them matched by channel name, like the channel list.
+- With `tagValue`, `valueTags` (plot/valueTags.ts) draws the value at the
+  right edge of the view (the newest while following) of each visible series as a coloured tag at the plot's right edge, at its
+  height. Tags are spread apart so they don't overlap. Live uses it; Viewer
+  doesn't, because its newest sample isn't at the right edge.
 - Wheel zooms about the pointer, shift+wheel or a horizontal wheel pans,
-  within the current data bounds.
+  within the current data bounds. `wheelStep` (plot/wheelStep.ts) sizes each
+  step by the scroll distance, at most one mouse notch per event, so a
+  touchpad's many small events add up to the same zoom as a wheel. A touchpad
+  pinch, which arrives as ctrl+wheel, zooms by as much as the fingers spread.
+  The track map uses the same steps, so it zooms and pans sideways alike.
 - A left click on a time plot pins one sample across the synced plots and their
   readouts. Another click moves the pin; Escape clears it. Dragging still zooms.
   Live pins clear when their sample leaves the rolling buffer.
@@ -112,13 +130,55 @@ hooks, and the "same range" check stops the echo.
   window size. `zoom(factor)` backs the − / + header buttons and zooms
   x about the middle of the view, which the other synced plots follow.
 
-## Cards (live/PinnedCards.tsx)
+## Top strip (live/TopStrip.tsx)
 
-Pinned channels from the profile, in `order`. Values, warn/crit background
-and the age border are written to the DOM on each frame and every 500 ms
-(ages keep growing when no data arrives). The border goes from green when
-fresh to red at 10 s and then dims — the same curve as the old InfoBox
-widget (`ageColor` in `live/format.ts`).
+One row above the live plots. Pinned channels from the profile, in `order`,
+are shown as plain numbers (`large` makes the number bigger); the number turns
+amber or red past its warn or crit limit. A small dot before each label
+shows its age: green when fresh to red at 10 s, then dimming (`ageColor` in
+`live/format.ts`). After the pinned values comes a chip for every channel
+with limits that is out of range, critical first, or "All channels in range"
+when none is (shown only once data has arrived). Values, colours and ages
+are written to the DOM on each frame and every 500 ms (ages keep growing when
+no data arrives); React re-renders only when the set of chips changes. A chip
+appears and goes the moment its channel crosses a limit. The strip is hidden
+when no channel is pinned or has limits.
+
+## Channel list values and range bars (components/ChannelList.tsx)
+
+The list can be dragged wider or narrower by its right edge (200–640 px,
+double-click to reset, arrow keys when focused). The width is stored
+(`state/channelListWidth.ts`) and shared by Live and the Viewer. Only the
+width changes: text and row height stay the same, so names get room and the
+range bars get longer. While dragging, the handle sets the width on the element and only
+stores it on release, so the list doesn't re-render on every move.
+
+Given a `readings` source (`data/readings.ts`), each row shows the channel's
+value and a thin bar under it. Live uses `live/readings.ts`: the newest value
+and the min–max over the rows the live plots show (worked out at most every
+250 ms, reading up to `SEEN_SAMPLE_CAP` samples). The Viewer uses
+`viewer/readings.ts`: the value at the cursor (the reference lap when
+overlaying) and the min–max over the visible range. The Viewer takes limits
+from the device profile selected on the Live tab, matched to log channels by
+name, so a log recorded with another profile can show that profile's limits
+or none. A `readings` object must be stable (module-level or `useMemo`): a new
+one on each render re-subscribes and repaints every row.
+
+The bar's scale spans the channel's limits, what is on screen and the current
+value, padded a little (`barScale`). With limits, the bar is split into ok, warn and crit
+zones (`barZones`); without, it is a plain track. A short grey line over the
+bar marks the on-screen min–max and a tick marks the current value.
+
+Rows past a limit are tinted, say "warning" or "critical" to screen readers,
+and are listed first in their group, critical before warning; the group
+heading counts them. A row moves the moment its value crosses a limit. Values
+and bars are painted straight to the DOM by `paintRow` at most every 100 ms,
+with a trailing paint; rows that appear (for example after clearing the
+filter) are painted at once. React renders the value span and the bar with
+constant props and finds the bar's parts by `data-part`, so it never rewrites
+what was painted. The list re-renders only when a channel's level changes.
+Levels come from `levelOf` in `data/limits.ts`; the level colours are shared
+with the top strip through `ui.ts`.
 
 ## Plots (live/LivePlotPanel.tsx)
 
@@ -259,6 +319,15 @@ slot). XY, histogram and map panels draw "what's in view" through
 A new `ViewSync` is made only when switching between time and an overlay. The
 time view itself is rebuilt when laps change (for the lap markers) but keeps
 its sync, so the zoom survives setting a beacon or adding a math channel.
+
+The bar under the plots (`components/RangeBar.tsx`) draws the time view's lap
+markers. A labelled marker starts a segment that runs to the next marker
+(`barSegments` in `components/barSegments.ts`); each segment shows a small
+label (Out, L1, …, In) that zooms the plots to that lap when clicked. Only the
+label takes clicks, and it sits a little in from the lap's start so the
+thumb's resize edges stay reachable; the rest of the bar drags, resizes and
+recentres as before, as do the wheel and arrow keys. A label is clipped when
+its lap is too narrow for it. Overlays have no markers, so the bar there is plain.
 
 ### Math channels (analysis/math.ts)
 
@@ -451,6 +520,40 @@ primary, gear (from the gear channel, else the launch gear) and final drive.
 That "engine-side slip" includes clutch slip, which is what makes it useful
 for tuning the clutch release.
 
+### Raw readings (data/rawView.ts, state/rawChannels.ts)
+
+The **raw** button on a channel row switches that channel between its
+calibrated value and its raw reading. The switch is per channel name, stored
+(`rawChannels`), and applies on Live and in the Viewer. Live data and logs
+arrive calibrated, so the raw reading is the calibration run backwards
+(`rawInverter`): exact for `linear`, otherwise interpolated in a 4,096-step
+table of the calibration over its raw range. Only calibrations that rise or
+fall all the way can be reversed; others, and channels without a calibration,
+get no button. Values the calibration never reaches come back as NaN (a gap).
+
+- The channel list wraps its readings in `withRaw` (data/readings.ts): value,
+  seen range and limits go through the inverter, so a channel shown raw warns
+  exactly when it would calibrated (`rawLimits`; low and high swap for a
+  falling calibration, a limit the calibration never reaches is dropped).
+- Live plots run the column through the inverter every frame into a buffer
+  kept per channel (`rawColumnInto`), on a `raw` scale with raw-unit limit
+  bands. Viewer plots swap in a channel copy whose data is converted once per
+  column and calibration (`cachedRawColumn`).
+- Pinned numbers show the raw reading; their colour and the warning chips
+  still follow the calibrated value.
+- Calibrations are matched by channel name from the profile selected on the
+  Live tab, like limits.
+
+### Channel editor warning limits (components/ChannelEditor.tsx, data/limits.ts)
+
+Four boxes in value order: critical below, warning below, warning above,
+critical above. `parseLimits` reads them (empty is no limit, sent as null so
+the field is removed from the profile; a comma is read as a decimal point) and
+`limitsProblem` refuses limits in the wrong order before saving. The backend
+(`checkLimits` in internal/config/edit.go) refuses the same, so nothing else
+can write them out of order. Limits are saved for every channel, including
+ones the editor can't calibrate.
+
 ### Channel editor calibrations (components/ChannelEditor.tsx, data/calibration.ts)
 
 Modes: none, two-point, gain & offset, polynomial (type the coefficients) and
@@ -589,8 +692,7 @@ the setup in use and `saveState` next to the Setups button.
 Made channels (group Math) have a delete button in the channel list, which
 removes the math channel and takes it out of every panel. "Reset to defaults"
 in the channel editor clears a sensor's title, colour, group, unit,
-decimals, car-map spot and calibration; dashboard cards and warning limits
-stay.
+decimals, car-map spot and calibration; pinning and warning limits stay.
 
 Launches can also be marked by hand ("Add your own launch"), since a log
 starts whenever the car is switched on: a start and end time typed in, taken
@@ -972,10 +1074,28 @@ points against speed, RPM or distance with no shared time axis.
 
 The Live tab's "Track map" shows the car on the GPS trace with the last two
 minutes highlighted, and lap times from the same start/finish beacon as the
-Viewer. The map draws raw GPS (no gap filling). Lap timing only looks at rows newer than the last one it checked
-(found by time, since the store drops old rows), so it costs nothing per
-frame. The map re-fits the track as it grows until you zoom or pan. It takes
+Viewer. The map draws raw GPS (no gap filling). The lap times come from
+`liveLaps` (live/laps.ts), which runs whether or not the map is open. The map re-fits the track as it grows until you zoom or pan. It takes
 the same map background as the Viewer's maps.
+
+## Live laps (live/laps.ts)
+
+`createLapTimer(store, track)` times laps on live data against the
+start/finish beacon (loop mode only): a crossing is the closest fix to the
+beacon in each pass within `radius`, and a pass less than `minLap` after the
+last crossing is ignored. It subscribes to the store, so it runs on every
+append whatever tab is shown, and only looks at rows newer than the last one
+it checked (found by time, since the store drops old rows). Listeners are
+called only when a crossing is added or the laps are cleared (store reset or
+beacon moved), so `useLiveLaps` re-renders rarely. `liveLaps` is the app's
+instance; the track map reads it and `lapMarkers` turns it into scrollbar
+markers L1, L2… Crossings older than the buffer are kept, so lap numbers stay
+the same as old rows drop out.
+
+The scrollbar (`RangeBar`) places its marks and lap segments in its paint step
+(`placeMarks` in components/barSegments.ts) rather than in render, because
+Live bounds move with every frame. Marks outside the bounds are hidden and
+segments are clipped to them; the last lap runs to the end of the data.
 
 ## Viewer module boundaries
 

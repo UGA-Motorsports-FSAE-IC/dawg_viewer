@@ -1,13 +1,16 @@
 import uPlot from 'uplot'
 import type { ViewSync } from './sync'
 import { selectKth } from '../analysis/stats'
+import type { Limits } from '../data/limits'
+import { innerAxes } from './innerAxes'
+import { limitBands } from './limitBands'
+import { valueTags } from './valueTags'
+import { wheelStep } from './wheelStep'
 
 const FONT = '11px Inter, system-ui, sans-serif'
 const AXIS_STROKE = '#a1a1aa'
 const GRID = { stroke: '#27272a', width: 1 }
 const TICKS = { stroke: '#3f3f46', width: 1 }
-const ZOOM_STEP = 0.8
-const PAN_STEP = 0.1
 const Y_AXIS_SIZE = 52
 const Y_LABEL_SIZE = 16
 const Y_PAD: uPlot.Range.Config = {
@@ -22,6 +25,8 @@ export interface PlotSeries {
   unit: string
   color: string
   dash?: number[]
+  /** Warn/crit limits, drawn as shaded bands and dashed lines on this series' scale. */
+  limits?: Limits
 }
 
 export interface PlotMarker {
@@ -40,6 +45,8 @@ export interface PlotOptions {
   plugins?: uPlot.Plugin[]
   ranges?: Record<string, [number, number]>
   pinCursor?: boolean
+  /** Formats the newest value of series i; when set, it's tagged at the right edge. */
+  tagValue?: (i: number, v: number) => string
 }
 
 function spikeFreeExtent(u: uPlot, key: string): [number, number] | null {
@@ -92,22 +99,21 @@ function wheelZoom(bounds: PlotOptions['bounds'], minSpan: () => number): uPlot.
             e.preventDefault()
             const { min, max } = u.scales.x
             const b = bounds()
-            if (min == null || max == null || !b) return
+            const step = wheelStep(e)
+            if (min == null || max == null || !b || !step) return
             const [xMin, xMax] = b
             const span = max - min
             let nMin: number
             let nMax: number
 
-            if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-              const dir = Math.sign(e.deltaX || e.deltaY)
-              const shift = clampShift(dir * span * PAN_STEP, min, max, xMin, xMax)
+            if (step.kind === 'pan') {
+              const shift = clampShift(step.fraction * span, min, max, xMin, xMax)
               nMin = min + shift
               nMax = max + shift
             } else {
               const at = u.posToVal(e.clientX - u.over.getBoundingClientRect().left, 'x')
-              const factor = e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP
-              nMin = Math.max(xMin, at - (at - min) * factor)
-              nMax = Math.min(xMax, at + (max - at) * factor)
+              nMin = Math.max(xMin, at - (at - min) * step.factor)
+              nMax = Math.min(xMax, at + (max - at) * step.factor)
               if (nMax - nMin < minSpan()) return
             }
             u.setScale('x', { min: nMin, max: nMax })
@@ -268,10 +274,18 @@ export function mountPlot(host: HTMLElement, opts: PlotOptions): MountedPlot {
       ],
       plugins: [
         wheelZoom(opts.bounds, minSpan),
+        limitBands(series),
+        innerAxes(
+          units.slice(2).map((unit) => ({
+            unit,
+            color: series.find((x) => x.unit === unit)?.color ?? AXIS_STROKE,
+          })),
+        ),
         ...(opts.pinCursor === false ? [] : [pinnedCursor(sync)]),
         markerLines(() =>
           typeof opts.markers === 'function' ? opts.markers() : (opts.markers ?? []),
         ),
+        ...(opts.tagValue ? [valueTags(series, opts.tagValue)] : []),
         ...(opts.plugins ?? []),
       ],
       hooks: {

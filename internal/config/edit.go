@@ -23,6 +23,9 @@ func SaveChannel(file, name string, meta ChannelMeta, cal *Calibration) error {
 	if meta.Color != "" && !colorRe.MatchString(meta.Color) {
 		return fmt.Errorf("colour %q is not like #ff8800", meta.Color)
 	}
+	if err := checkLimits(meta); err != nil {
+		return err
+	}
 	if cal != nil {
 		if _, err := cal.Converter(); err != nil {
 			return fmt.Errorf("calibration: %w", err)
@@ -71,6 +74,31 @@ func SaveChannel(file, name string, meta ChannelMeta, cal *Calibration) error {
 }
 
 var colorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+// checkLimits refuses limits that can't be meant: each critical limit must be
+// outside its warning one, and each low limit below the high ones. The editor
+// checks the same before saving.
+func checkLimits(m ChannelMeta) error {
+	ordered := []struct {
+		name string
+		v    *float64
+	}{{"crit_min", m.CritMin}, {"warn_min", m.WarnMin}, {"warn_max", m.WarnMax}, {"crit_max", m.CritMax}}
+	var prev *float64
+	prevName := ""
+	for _, x := range ordered {
+		if x.v == nil {
+			continue
+		}
+		if math.IsNaN(*x.v) || math.IsInf(*x.v, 0) {
+			return fmt.Errorf("%s is not a number", x.name)
+		}
+		if prev != nil && *prev >= *x.v {
+			return fmt.Errorf("%s (%g) must be below %s (%g)", prevName, *prev, x.name, *x.v)
+		}
+		prev, prevName = x.v, x.name
+	}
+	return nil
+}
 
 type field struct {
 	key string

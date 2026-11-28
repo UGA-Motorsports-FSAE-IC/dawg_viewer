@@ -28,7 +28,11 @@ import { useSimChannels } from '../viewer/useSimChannels'
 import { useViewerWorkbook } from '../viewer/useViewerWorkbook'
 import { useViewerNavigation } from '../viewer/useViewerNavigation'
 import { useRecalibration } from '../viewer/useRecalibration'
-import { useInfo } from '../live/connection'
+import { info as liveInfo, useInfo } from '../live/connection'
+import { viewerReadings } from '../viewer/readings'
+import { withRaw } from '../data/readings'
+import { formatRaw } from '../data/rawView'
+import { onRawChange, rawFnFor } from '../state/rawChannels'
 import { PANEL_TYPES } from '../state/panels'
 
 const NO_CHANNELS: string[] = []
@@ -148,6 +152,19 @@ function LoadedLog({
     [dView, session.channels, analysis.timeSlip],
   )
   const extra = useMemo(() => [analysis.timeSlip], [analysis.timeSlip])
+  const readings = useMemo(() => {
+    const channel = (id: string) =>
+      session.byId.get(id) ?? (id === analysis.timeSlip.id ? analysis.timeSlip : undefined)
+    return withRaw(
+      viewerReadings(channel, view, sync, () => liveInfo.get()?.channels ?? undefined),
+      (id) => {
+        const name = channel(id)?.name
+        return name ? rawFnFor(name) : null
+      },
+      onRawChange,
+      formatRaw,
+    )
+  }, [session, analysis.timeSlip, view, sync])
 
   const plotted = useMemo(() => {
     const ids = new Set(layout.panels.filter((p) => p.kind === 'time').flatMap((p) => p.channelIds))
@@ -187,7 +204,6 @@ function LoadedLog({
     return ch && i >= 0 && i < ch.data.length ? ch.data[i] : undefined
   }, [editing, session])
   const viewBounds = useCallback((): [number, number] => view.bounds, [view])
-  const markerXs = useMemo(() => view.markers.map((m) => m.x), [view])
   const [showSide, setShowSide] = useState(true)
   const [showMath, setShowMath] = useState(false)
   const exportSetup = () => {
@@ -325,6 +341,7 @@ function LoadedLog({
           dispatch={dispatch}
           onEdit={setEditing}
           editable={isLogChannel}
+          readings={readings}
           onFilter={(id) => {
             const def = mathDefs.get().find((d) => d.name === id)
             const made = def ? parseFilter(def.expr) : null
@@ -418,7 +435,7 @@ function LoadedLog({
               onClose={() => setMenu(null)}
             />
           )}
-          <RangeBar sync={sync} bounds={viewBounds} markers={markerXs} minSpan={view.minSpan} />
+          <RangeBar sync={sync} bounds={viewBounds} markers={view.markers} minSpan={view.minSpan} />
         </div>
         {showSide && (
           <Sidebar

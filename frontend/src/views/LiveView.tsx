@@ -6,10 +6,23 @@ import { ChannelList, type ListChannel } from '../components/ChannelList'
 import { RangeBar } from '../components/RangeBar'
 import { LiveGraphStack } from '../components/LiveGraphStack'
 import { defaultGroup } from '../data/groups'
-import { colorFor, onLiveFrame, startLive, store, useChannels, useInfo } from '../live/connection'
+import {
+  colorFor,
+  info as liveInfo,
+  onLiveFrame,
+  startLive,
+  store,
+  useChannels,
+  useInfo,
+} from '../live/connection'
+import { withRaw } from '../data/readings'
+import { formatRaw } from '../data/rawView'
+import { onRawChange, rawFnFor } from '../state/rawChannels'
+import { lapMarkers, useLiveLaps } from '../live/laps'
+import { liveReadings } from '../live/readings'
 import { LiveMap } from '../live/LiveMap'
 import { LivePlotPanel } from '../live/LivePlotPanel'
-import { PinnedCards } from '../live/PinnedCards'
+import { TopStrip } from '../live/TopStrip'
 import { StatusHeader } from '../live/StatusHeader'
 import { liveSync, resumeFollow, showWindow, useFollow } from '../live/follow'
 import { layoutReducer, makeLayout } from '../state/layout'
@@ -40,11 +53,19 @@ const NO_CHANNELS: string[] = []
 const liveBounds = () => store.bounds()
 const liveSubscribe = (fn: () => void) => onLiveFrame(fn)
 const NO_METAS: Record<string, ChannelMeta | undefined> = {}
+const readings = withRaw(
+  liveReadings(() => liveInfo.get()?.channels ?? NO_METAS),
+  rawFnFor,
+  onRawChange,
+  formatRaw,
+)
 
 export function LiveView({ layoutMode = 'default' }: { layoutMode?: LiveLayoutMode }) {
   useEffect(startLive, [])
   const info = useInfo()
   const channels = useChannels()
+  const laps = useLiveLaps()
+  const lapMarks = useMemo(() => lapMarkers(laps), [laps])
   const metas = info?.channels ?? NO_METAS
   const [layout, dispatch] = useReducer(layoutReducer, initialLayout)
   const activePanel = layout.panels.find((p) => p.id === layout.activeId)
@@ -126,9 +147,10 @@ export function LiveView({ layoutMode = 'default' }: { layoutMode?: LiveLayoutMo
           selectedIds={activePanel?.channelIds ?? NO_CHANNELS}
           dispatch={dispatch}
           onEdit={setEditing}
+          readings={readings}
         />
         <div className="flex min-w-0 flex-1 flex-col">
-          <PinnedCards metas={metas} />
+          <TopStrip metas={metas} />
           <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-2 border-b border-zinc-800 px-3 py-1.5">
             {WINDOWS.map(([s, label]) => (
               <button
@@ -204,7 +226,13 @@ export function LiveView({ layoutMode = 'default' }: { layoutMode?: LiveLayoutMo
             />
             {showMap && layoutMode === 'default' && <LiveMap onClose={() => setShowMap(false)} />}
           </div>
-          <RangeBar sync={liveSync} bounds={liveBounds} subscribe={liveSubscribe} minSpan={1} />
+          <RangeBar
+            sync={liveSync}
+            bounds={liveBounds}
+            subscribe={liveSubscribe}
+            markers={lapMarks}
+            minSpan={1}
+          />
         </div>
       </div>
       {editingChannel && (

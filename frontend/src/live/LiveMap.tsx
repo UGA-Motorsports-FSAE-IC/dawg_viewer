@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import type { BentoSize } from '../state/liveBento'
-import { formatLapTime, lowerBound, validFix } from '../analysis/track'
+import { formatLapTime, lowerBound } from '../analysis/track'
 import { mountTrackMap } from '../plot/trackMap'
 import { MapBackgroundSelect } from '../components/MapBackgroundSelect'
 import { track, useTrack } from '../state/analysis'
 import { currentMapSource, mapBackground } from '../state/mapBackground'
 import { toolbarButton, toolbarButtonActive } from '../ui'
 import { onLiveFrame, store } from './connection'
+import { LAT, LON, liveLaps } from './laps'
 
-const LAT = ['PosLat', 'Lat', 'Latitude']
-const LON = ['PosLong', 'PosLon', 'Lon', 'Longitude']
 const TRAIL_S = 120
 
 const col = (names: string[]) => {
@@ -47,52 +46,6 @@ export function LiveMap({
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
-    let doneT = -Infinity
-    let lastCross = NaN
-    let lastLap = NaN
-    let bestLap = NaN
-    let visitBest = Infinity
-    let visitT = NaN
-    let timedBeacon = track.get().beacon
-
-    const lapTiming = () => {
-      const b = track.get().beacon
-      if (b !== timedBeacon) {
-        timedBeacon = b
-        doneT = -Infinity
-        lastCross = lastLap = bestLap = NaN
-      }
-      const times = store.times()
-      const lat = col(LAT)
-      const lon = col(LON)
-      if (!b || !lat || !lon) return
-      const { radius, minLap } = track.get()
-      const kx = Math.cos((b.lat * Math.PI) / 180) * 111320
-      for (let i = lowerBound(times, doneT + 1e-9); i < times.length; i++) {
-        doneT = times[i]
-        if (!validFix(lat[i], lon[i])) continue
-        const dx = (lon[i] - b.lon) * kx
-        const dy = (lat[i] - b.lat) * 111320
-        const d = Math.hypot(dx, dy)
-        if (d <= radius) {
-          if (d < visitBest) {
-            visitBest = d
-            visitT = times[i]
-          }
-        } else if (Number.isFinite(visitT)) {
-          if (!Number.isFinite(lastCross) || visitT - lastCross >= minLap) {
-            if (Number.isFinite(lastCross)) {
-              lastLap = visitT - lastCross
-              if (!Number.isFinite(bestLap) || lastLap < bestLap) bestLap = lastLap
-            }
-            lastCross = visitT
-          }
-          visitT = NaN
-          visitBest = Infinity
-        }
-      }
-    }
-
     const map = mountTrackMap(host, {
       follow: true,
       track: () => {
@@ -121,6 +74,8 @@ export function LiveMap({
     const update = () => {
       const times = store.times()
       const now = times.length ? times[times.length - 1] : NaN
+      const { crossings, lastLap, bestLap } = liveLaps.laps()
+      const lastCross = crossings[crossings.length - 1] ?? NaN
       if (curRef.current)
         curRef.current.textContent = Number.isFinite(lastCross)
           ? formatLapTime(now - lastCross)
@@ -129,18 +84,14 @@ export function LiveMap({
       if (bestRef.current) bestRef.current.textContent = formatLapTime(bestLap)
       map.redraw()
     }
-    lapTiming()
     update()
-    const offTiming = store.subscribe(lapTiming)
+    const offLaps = liveLaps.subscribe(update)
     const off = onLiveFrame(update)
-    const offTrack = track.subscribe(() => {
-      lapTiming()
-      update()
-    })
+    const offTrack = track.subscribe(update)
     const offBackground = mapBackground.subscribe(update)
     return () => {
       off()
-      offTiming()
+      offLaps()
       offTrack()
       offBackground()
       map.destroy()
