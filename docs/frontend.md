@@ -125,7 +125,8 @@ hooks, and the "same range" check stops the echo.
   visible points (from a sample of at most 4,000 per axis), so one glitch or
   dropped-packet zero can't flatten the trace. Right-click a time plot to set
   fixed bounds per y axis or return an axis to automatic scaling. The context
-  menu also links to channel editing and, in Viewer, filtering. Histogram menus
+  menu also links to channel editing and, in Viewer, filtering and the 0–100%
+  range below. Histogram menus
   expose bin count, XY menus expose axis bounds, and Spectrum menus expose FFT
   window size. `zoom(factor)` backs the − / + header buttons and zooms
   x about the middle of the view, which the other synced plots follow.
@@ -350,6 +351,15 @@ can use another regardless of list order. A failing definition (unknown
 channel, cycle, name clash with a log channel) gets an error shown in the
 editor and the rest still work. Definitions are global, like Pi Toolbox's
 function library, and ship with three examples.
+
+The Viewer's time plot menu has a 0–100% range section
+(`components/PercentRange.tsx`). `sampleNear` (viewer/xview.ts) finds the
+sample under the right-click, from the reference lap when overlaying and
+regardless of any pin. `ViewerView` holds the picked min and max, because the
+menu closes between right-clicks. `upsertPercent` (analysis/percentRange.ts)
+writes the math channel "<channel> %", replacing only one it made before. The
+ends are calibrated values even when the plot shows the channel raw, since
+that is what math reads. Sim channels aren't offered: math can't use them.
 
 ### Panels and worksheets (state/layout.ts, state/workbook.ts)
 

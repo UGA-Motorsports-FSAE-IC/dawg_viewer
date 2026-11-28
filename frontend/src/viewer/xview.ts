@@ -154,6 +154,20 @@ export function distanceView(overlay: Overlay): XView {
   }
 }
 
+/**
+ * The sample nearest to a place across the plot (0 = left edge, 1 = right),
+ * from the reference lap when overlaying. -1 when there is none.
+ */
+export function sampleNear(view: XView, range: Range | null, frac: number): number {
+  const { x } = view
+  if (x.length === 0) return -1
+  const { min, max } = range ?? { min: view.bounds[0], max: view.bounds[1] }
+  const at = min + frac * (max - min)
+  const after = Math.min(x.length - 1, lowerBound(x, at))
+  const idx = after > 0 && at - x[after - 1] < x[after] - at ? after - 1 : after
+  return view.samplesAt(idx)[0] ?? -1
+}
+
 export function slotSummary(view: XView): string {
   if (view.mode === 'time') return ''
   return view.slots

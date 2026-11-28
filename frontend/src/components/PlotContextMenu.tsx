@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Panel } from '../state/layout'
+import { PercentRange, type PercentProps } from './PercentRange'
 
 interface Props {
   panel: Panel
@@ -9,6 +10,7 @@ interface Props {
   onPatch: (patch: Partial<Panel>) => void
   onEdit: (id: string) => void
   onFilter?: (ids: string[]) => void
+  percent?: PercentProps
   onClose: () => void
 }
 
@@ -23,7 +25,17 @@ const action =
 const primary =
   'rounded border border-red-800 bg-red-950/60 px-3 py-1.5 text-zinc-100 hover:bg-red-900/60 focus-visible:outline focus-visible:outline-red-500 disabled:cursor-not-allowed disabled:opacity-40'
 
-export function PlotContextMenu({ panel, x, y, units, onPatch, onEdit, onFilter, onClose }: Props) {
+export function PlotContextMenu({
+  panel,
+  x,
+  y,
+  units,
+  onPatch,
+  onEdit,
+  onFilter,
+  percent,
+  onClose,
+}: Props) {
   const [unit, setUnit] = useState(units[0] ?? '')
   const [min, setMin] = useState(String(panel.yBounds?.[unit]?.[0] ?? ''))
   const [max, setMax] = useState(String(panel.yBounds?.[unit]?.[1] ?? ''))
@@ -60,18 +72,23 @@ export function PlotContextMenu({ panel, x, y, units, onPatch, onEdit, onFilter,
     setAxisOpen(true)
     requestAnimationFrame(() => axisOptions.current[index]?.focus())
   }
+  const top = Math.max(8, Math.min(y, window.innerHeight - 320))
   return (
     <div
       role="menu"
       aria-label="Plot options"
       onPointerDown={(event) => event.stopPropagation()}
-      className="fixed z-50 max-h-[min(80vh,32rem)] w-80 overflow-y-auto rounded-lg border border-zinc-700 bg-[#0b0b0d] p-3 text-xs text-zinc-100 shadow-2xl"
+      className="fixed z-50 w-80 overflow-y-auto rounded-lg border border-zinc-700 bg-[#0b0b0d] p-3 text-xs text-zinc-100 shadow-2xl"
       style={{
         left: Math.max(8, Math.min(x, window.innerWidth - 328)),
-        top: Math.max(8, Math.min(y, window.innerHeight - 320)),
+        top,
+        maxHeight: `min(80vh, 32rem, calc(100vh - ${top + 8}px))`,
       }}
     >
       <h2 className="pb-3 text-sm font-semibold">Plot settings</h2>
+      {panel.kind === 'time' && percent && (
+        <PercentRange {...percent} styles={{ section, caption, field, action, primary }} />
+      )}
       {panel.kind === 'time' && units.length > 0 && (
         <form
           className={section}

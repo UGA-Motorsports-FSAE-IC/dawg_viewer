@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChannelEditor } from '../components/ChannelEditor'
 import { PlotContextMenu } from '../components/PlotContextMenu'
+import type { PercentEnds } from '../components/PercentRange'
 import { ChannelList } from '../components/ChannelList'
 import { FilterDialog, type FilterStart } from '../components/FilterDialog'
 import { parseFilter } from '../analysis/filters'
+import { upsertPercent } from '../analysis/percentRange'
 import { HistogramPanel } from '../components/HistogramPanel'
 import { AeroPanel } from '../components/AeroPanel'
 import { LaunchPanel } from '../components/LaunchPanel'
@@ -16,11 +18,12 @@ import { StatusBar } from '../components/StatusBar'
 import { TrackMapPanel } from '../components/TrackMapPanel'
 import { WorksheetTabs } from '../components/WorksheetTabs'
 import { XYPanel } from '../components/XYPanel'
-import type { Channel, Session } from '../data/session'
-import { mathDefs, useTrack } from '../state/analysis'
+import { channelTitle, type Channel, type Session } from '../data/session'
+import { mathDefs, newMathId, useTrack } from '../state/analysis'
 import { importSetup as importSetupFile } from '../state/session'
 import { currentSetup } from '../state/setup'
 import { download, pickTextFile } from '../state/storage'
+import type { Panel } from '../state/layout'
 import { defaultWorkbook } from '../state/workbook'
 import { toolbarButton, toolbarButtonActive } from '../ui'
 import { useAnalysis } from '../viewer/useAnalysis'
@@ -30,6 +33,8 @@ import { useViewerNavigation } from '../viewer/useViewerNavigation'
 import { useRecalibration } from '../viewer/useRecalibration'
 import { info as liveInfo, useInfo } from '../live/connection'
 import { viewerReadings } from '../viewer/readings'
+import { SIM_GROUP } from '../viewer/simChannels'
+import { sampleNear } from '../viewer/xview'
 import { withRaw } from '../data/readings'
 import { formatRaw } from '../data/rawView'
 import { onRawChange, rawFnFor } from '../state/rawChannels'
@@ -176,7 +181,10 @@ function LoadedLog({
 
   const [editing, setEditing] = useState<string | null>(null)
   const [filtering, setFiltering] = useState<FilterStart | null>(null)
-  const [menu, setMenu] = useState<{ id: number; x: number; y: number } | null>(null)
+  const [menu, setMenu] = useState<{ id: number; x: number; y: number; sample: number } | null>(
+    null,
+  )
+  const [percentEnds, setPercentEnds] = useState<PercentEnds>({ id: '' })
   const menuPanel = layout.panels.find((p) => p.id === menu?.id)
   const editingChannel = editing ? session.byId.get(editing) : undefined
   const isLogChannel = useCallback((id: string) => base.byId.has(id), [base])
@@ -220,6 +228,37 @@ function LoadedLog({
     } catch (e) {
       setNotice(`Couldn't import: ${e instanceof Error ? e.message : String(e)}`)
     }
+  }
+  const generatePercent = (panel: Panel, id: string, min: number, max: number) => {
+    const ch = session.byId.get(id)
+    if (!ch) return
+    const made = upsertPercent(
+      mathDefs.get(),
+      ch,
+      min,
+      max,
+      (name) => session.channels.some((c) => c.name === name),
+      newMathId,
+    )
+    setMenu(null)
+    if ('error' in made) {
+      setNotice(made.error)
+      return
+    }
+    mathDefs.set(made.defs)
+    if (!panel.channelIds.includes(made.name)) {
+      dispatch({
+        type: 'setPanel',
+        panelId: panel.id,
+        patch: { channelIds: [...panel.channelIds, made.name] },
+      })
+    }
+    setPercentEnds({ id: '' })
+    setNotice(
+      made.replaced
+        ? `Updated ${made.name}`
+        : `Made ${made.name}. It's under Math in the channel list.`,
+    )
   }
   const deleteChannel = (id: string) => {
     mathDefs.set(mathDefs.get().filter((d) => d.name !== id))
@@ -364,7 +403,15 @@ function LoadedLog({
               const target = (event.target as HTMLElement).closest<HTMLElement>('[data-panel-id]')
               if (!target) return
               event.preventDefault()
-              setMenu({ id: Number(target.dataset.panelId), x: event.clientX, y: event.clientY })
+              const plot = (event.target as HTMLElement).closest('.u-over')?.getBoundingClientRect()
+              setMenu({
+                id: Number(target.dataset.panelId),
+                x: event.clientX,
+                y: event.clientY,
+                sample: plot
+                  ? sampleNear(view, sync.range(), (event.clientX - plot.left) / plot.width)
+                  : -1,
+              })
             }}
           >
             {layout.panels.map((panel, i) => {
@@ -432,6 +479,24 @@ function LoadedLog({
               onFilter={(ids) =>
                 setFiltering({ channelIds: ids.filter((id) => session.byId.has(id)) })
               }
+              percent={{
+                channels: menuPanel.channelIds.flatMap((id) => {
+                  const ch = session.byId.get(id)
+                  // Math can't read simulated channels; they are added after it.
+                  if (!ch || ch.group === SIM_GROUP) return []
+                  const v = ch.data[menu.sample]
+                  return {
+                    id,
+                    title: channelTitle(ch),
+                    unit: ch.unit,
+                    precision: ch.precision,
+                    value: Number.isFinite(v) ? v : undefined,
+                  }
+                }),
+                ends: percentEnds,
+                onEnds: setPercentEnds,
+                onGenerate: (id, min, max) => generatePercent(menuPanel, id, min, max),
+              }}
               onClose={() => setMenu(null)}
             />
           )}
