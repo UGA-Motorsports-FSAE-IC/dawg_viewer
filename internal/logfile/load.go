@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -91,6 +92,7 @@ func isLong(h []string) bool {
 
 func loadLong(cr *csv.Reader, opts Options) (*Table, error) {
 	log := &Log{Names: map[uint8]string{}}
+	cr.ReuseRecord = true // each record is done with before the next is read
 	for {
 		rec, err := cr.Read()
 		if errors.Is(err, io.EOF) {
@@ -150,6 +152,7 @@ func loadWide(cr *csv.Reader, header []string, decimalComma bool) (*Table, error
 	var units []string
 	isoTime := false
 
+	cr.ReuseRecord = true // each record is done with before the next is read
 	for {
 		rec, err := cr.Read()
 		if errors.Is(err, io.EOF) {
@@ -164,7 +167,7 @@ func loadWide(cr *csv.Reader, header []string, decimalComma bool) (*Table, error
 		t, iso, ok := parseTime(strings.TrimSpace(rec[0]), parseNum)
 		if !ok {
 			if times == nil && units == nil {
-				units = rec
+				units = slices.Clone(rec)
 			}
 			continue
 		}
@@ -218,13 +221,17 @@ func loadWide(cr *csv.Reader, header []string, decimalComma bool) (*Table, error
 			t.Note = fmt.Sprintf("skipped %d rows whose time didn't fit the rest of the file", skipped)
 		}
 	}
+	inOrder := len(order) == len(times) && slices.IsSorted(order) // every row, as it was
 	for c, name := range names[1:] {
 		if !numeric[c] {
 			continue
 		}
-		vals := make([]float64, len(order))
-		for i, o := range order {
-			vals[i] = cols[c][o]
+		vals := cols[c]
+		if !inOrder {
+			vals = make([]float64, len(order))
+			for i, o := range order {
+				vals[i] = cols[c][o]
+			}
 		}
 		fillGaps(vals)
 		unit := ""

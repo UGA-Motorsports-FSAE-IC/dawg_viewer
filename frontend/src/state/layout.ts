@@ -40,6 +40,7 @@ export type LayoutAction =
   | { type: 'removeChannel'; panelId: number; channelId: string }
   | { type: 'addPanel'; kind?: PanelKind; channelIds?: string[] }
   | { type: 'removePanel'; panelId: number }
+  | { type: 'restorePanel'; panel: Panel; index: number }
   | { type: 'setActive'; panelId: number }
   | { type: 'setPanel'; panelId: number; patch: Partial<Omit<Panel, 'id'>> }
   | { type: 'movePanel'; panelId: number; by: number }
@@ -124,6 +125,19 @@ export function layoutReducer(layout: Layout, action: LayoutAction): Layout {
       const panels = layout.panels.filter((p) => p.id !== action.panelId)
       const activeId = layout.activeId === action.panelId ? panels[0].id : layout.activeId
       return { ...layout, panels, activeId }
+    }
+    case 'restorePanel': {
+      const { panel, index } = action
+      const same = layout.panels.find((p) => p.id === panel.id)
+      if (same) {
+        // The last panel of a layout is blanked, not removed, so fill it again.
+        // Anything else with this id is a different panel: leave it.
+        const blank = same.kind === 'time' && same.channelIds.length === 0
+        return blank ? updatePanel(layout, panel.id, () => panel) : layout
+      }
+      const panels = [...layout.panels]
+      panels.splice(Math.min(index, panels.length), 0, panel)
+      return { ...layout, panels, activeId: panel.id }
     }
     case 'setActive':
       return layout.activeId === action.panelId ? layout : { ...layout, activeId: action.panelId }

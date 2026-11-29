@@ -41,6 +41,15 @@ export interface LogInputs extends LogTrackInput {
   throttle: Float64Array | null
 }
 
+const limits = new WeakMap<CarSpecs, Limits>()
+
+/** The car's limits, worked out once per car: they don't depend on the log. */
+function limitsOf(car: CarSpecs): Limits {
+  let l = limits.get(car)
+  if (!l) limits.set(car, (l = buildLimits(car)))
+  return l
+}
+
 const byName = (session: Session, ...names: string[]) =>
   names
     .map((n) => session.channels.find((c) => c.name.toLowerCase().replace(/[\s_]/g, '') === n))
@@ -138,7 +147,7 @@ export function simChannels(
   const gear = make()
   const rpm = make()
   const gap = make()
-  const limits = buildLimits(car)
+  const limits = limitsOf(car)
   let any = false
   for (const lap of timed) {
     const sim = simulateLogLap(inp, lap, car, limits, o, loop)

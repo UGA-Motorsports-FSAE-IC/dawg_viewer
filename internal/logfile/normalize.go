@@ -2,10 +2,12 @@ package logfile
 
 import (
 	"bufio"
+	"cmp"
 	"fmt"
 	"io"
 	"math"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -92,20 +94,48 @@ func applyRename(log *Log, rename map[uint8]string) {
 
 func Normalize(log *Log, opts Options) (*Table, error) {
 	names := columnNames(log)
-	series := map[string][]sample{}
+	var counts [256]int
 	for _, e := range log.Entries {
-		name, ok := names[e.ID]
-		if !ok {
-			name = fmt.Sprintf("UNKNOWN_%d", e.ID)
+		counts[e.ID]++
+	}
+	// Look each id's name and calibration up once, not for every entry. Two ids
+	// with the same column name share its samples.
+	type signal struct {
+		conv    func(float64) float64
+		samples *[]sample
+	}
+	var signals [256]signal
+	columns := map[string]*[]sample{}
+	for id, n := range counts {
+		if n == 0 {
+			continue
 		}
+		name, ok := names[uint8(id)]
+		if !ok {
+			name = fmt.Sprintf("UNKNOWN_%d", id)
+		}
+		if columns[name] == nil {
+			columns[name] = new([]sample)
+		}
+		*columns[name] = slices.Grow(*columns[name], n)
+		signals[id] = signal{opts.Calibrate[log.Names[uint8(id)]], columns[name]}
+	}
+	for _, e := range log.Entries {
+		s := &signals[e.ID]
 		v := float64(e.Value)
-		if conv, ok := opts.Calibrate[log.Names[e.ID]]; ok {
-			v = conv(v)
+		if s.conv != nil {
+			v = s.conv(v)
 		}
 		if math.IsNaN(v) || math.IsInf(v, 0) {
 			continue
 		}
-		series[name] = append(series[name], sample{float64(e.TimeStampMS), v})
+		*s.samples = append(*s.samples, sample{float64(e.TimeStampMS), v})
+	}
+	series := map[string][]sample{}
+	for name, s := range columns {
+		if len(*s) > 0 {
+			series[name] = *s
+		}
 	}
 
 	t, err := resample(series, opts.hz())
@@ -135,7 +165,7 @@ func resample(series map[string][]sample, hz int) (*Table, error) {
 
 	start, end := math.Inf(1), math.Inf(-1)
 	for name, s := range series {
-		sort.SliceStable(s, func(i, j int) bool { return s[i].t < s[j].t })
+		slices.SortStableFunc(s, func(a, b sample) int { return cmp.Compare(a.t, b.t) })
 		s = dedupeLast(s)
 		series[name] = s
 		start = math.Min(start, s[0].t)
@@ -189,11 +219,11 @@ func interpolate(s []sample, grid []float64) []float64 {
 	return out
 }
 
-func formatTableValue(v float64, precise bool) string {
+func appendTableValue(dst []byte, v float64, precise bool) []byte {
 	if precise {
-		return strconv.FormatFloat(v, 'f', -1, 64)
+		return strconv.AppendFloat(dst, v, 'f', -1, 64)
 	}
-	return strconv.FormatFloat(float64(float32(v)), 'f', -1, 32)
+	return strconv.AppendFloat(dst, float64(float32(v)), 'f', -1, 32)
 }
 
 func WriteTableCSV(w io.Writer, t *Table) error {
@@ -204,13 +234,15 @@ func WriteTableCSV(w io.Writer, t *Table) error {
 		bw.WriteString(csvField(c))
 	}
 	bw.WriteByte('\n')
+	var line []byte // reused for every row
 	for i, ts := range t.TimeMS {
-		bw.WriteString(strconv.FormatFloat(ts, 'f', -1, 64))
+		line = strconv.AppendFloat(line[:0], ts, 'f', -1, 64)
 		for c := range t.Columns {
-			bw.WriteByte(',')
-			bw.WriteString(formatTableValue(t.Values[c][i], t.Precise[c]))
+			line = append(line, ',')
+			line = appendTableValue(line, t.Values[c][i], t.Precise[c])
 		}
-		bw.WriteByte('\n')
+		line = append(line, '\n')
+		bw.Write(line)
 	}
 	return bw.Flush()
 }

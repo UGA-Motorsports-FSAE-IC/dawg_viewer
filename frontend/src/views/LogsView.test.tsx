@@ -54,6 +54,30 @@ describe('LogsView', () => {
     expect(onOpen).toHaveBeenCalledWith(local.path)
   })
 
+  it('filters logs by name and opens one on double-click', async () => {
+    const other = { ...local, name: 'skidpad.csv', path: 'C:/logs/skidpad.csv', kind: 'csv' }
+    vi.mocked(LogService.LocalLogs).mockResolvedValue([local, other])
+    const onOpen = vi.fn()
+    const user = userEvent.setup()
+    render(<LogsView onOpen={onOpen} />)
+    await user.type(await screen.findByRole('textbox', { name: 'Filter logs' }), 'SKID')
+    expect(screen.queryByText('run.bin')).not.toBeInTheDocument()
+    await user.dblClick(screen.getByText('skidpad.csv'))
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(other.path)
+    await user.type(screen.getByRole('textbox', { name: 'Filter logs' }), 'x')
+    expect(screen.getByText(/No logs match/)).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.getByText('run.bin')).toBeInTheDocument()
+  })
+
+  it('ignores a double-click while another log is opening', async () => {
+    const onOpen = vi.fn()
+    render(<LogsView opening onOpen={onOpen} />)
+    const user = userEvent.setup()
+    await user.dblClick(await screen.findByText('run.bin'))
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
   it('disables local open controls while another log is opening', async () => {
     render(<LogsView opening onOpen={vi.fn()} />)
 

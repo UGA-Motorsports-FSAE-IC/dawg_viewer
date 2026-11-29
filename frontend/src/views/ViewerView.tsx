@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChannelEditor } from '../components/ChannelEditor'
+import { AddPanelMenu } from '../components/AddPanelMenu'
 import { PlotContextMenu } from '../components/PlotContextMenu'
 import type { PercentEnds } from '../components/PercentRange'
 import { ChannelList } from '../components/ChannelList'
@@ -14,8 +15,11 @@ import { PlotPanel } from '../components/PlotPanel'
 import { Sidebar } from '../components/Sidebar'
 import { SpectrumPanel } from '../components/SpectrumPanel'
 import { RangeBar } from '../components/RangeBar'
+import { useShortcuts } from '../components/shortcuts'
 import { StatusBar } from '../components/StatusBar'
 import { TrackMapPanel } from '../components/TrackMapPanel'
+import { UndoToast } from '../components/UndoToast'
+import { useUndoClose } from '../components/useUndoClose'
 import { WorksheetTabs } from '../components/WorksheetTabs'
 import { XYPanel } from '../components/XYPanel'
 import { channelTitle, type Channel, type Session } from '../data/session'
@@ -24,7 +28,8 @@ import { importSetup as importSetupFile } from '../state/session'
 import { currentSetup } from '../state/setup'
 import { download, pickTextFile } from '../state/storage'
 import type { Panel } from '../state/layout'
-import { defaultWorkbook } from '../state/workbook'
+import { sidePanelOpen, useSidePanelOpen } from '../state/sidePanel'
+import { defaultWorkbook, type Sheet, type WorkbookAction } from '../state/workbook'
 import { toolbarButton, toolbarButtonActive } from '../ui'
 import { useAnalysis } from '../viewer/useAnalysis'
 import { useSimChannels } from '../viewer/useSimChannels'
@@ -38,7 +43,6 @@ import { sampleNear } from '../viewer/xview'
 import { withRaw } from '../data/readings'
 import { formatRaw } from '../data/rawView'
 import { onRawChange, rawFnFor } from '../state/rawChannels'
-import { PANEL_TYPES } from '../state/panels'
 
 const NO_CHANNELS: string[] = []
 
@@ -50,6 +54,11 @@ interface LiveProps {
 }
 
 interface Props extends LiveProps {
+  /** Whether the Viewer tab is the one on screen. */
+  shown?: boolean
+  /** Path of the last log, offered when none is open. */
+  reopen?: string
+  onReopen?: () => void
   session: Session | null
   loading: boolean
   error: string
@@ -58,6 +67,9 @@ interface Props extends LiveProps {
 }
 
 export function ViewerView({
+  shown = true,
+  reopen,
+  onReopen,
   session,
   loading,
   error,
@@ -73,6 +85,7 @@ export function ViewerView({
       {session ? (
         <LoadedLog
           key={session.path}
+          shown={shown}
           session={session}
           onOpenFile={onOpenFile}
           onReload={onReload}
@@ -87,6 +100,17 @@ export function ViewerView({
             <p className="text-sm text-zinc-400">
               Open a CSV or .bin log, or pick one in the Logs tab.
             </p>
+            {reopen && (
+              <button
+                type="button"
+                className="mx-auto block max-w-md truncate rounded border border-red-500 bg-red-500/15 px-4 py-2 text-sm text-zinc-100 hover:bg-red-500/25 disabled:opacity-50"
+                title={reopen}
+                disabled={loading}
+                onClick={onReopen}
+              >
+                Reopen {reopen.split(/[\\/]/).pop()}
+              </button>
+            )}
             <div className="flex justify-center gap-2">
               <button
                 type="button"
@@ -114,6 +138,7 @@ export function ViewerView({
 }
 
 function LoadedLog({
+  shown,
   session: loaded,
   loading,
   onOpenFile,
@@ -122,6 +147,7 @@ function LoadedLog({
   onWatchLive,
   onStopLive,
 }: {
+  shown: boolean
   session: Session
   loading: boolean
   onOpenFile: () => void
@@ -133,10 +159,25 @@ function LoadedLog({
   const { session, laps, gps, distance } = analysis
   const track = useTrack()
 
-  const { workbook, dispatchWb, sheet, layout, activePanel, dispatch } = useViewerWorkbook(
-    base,
-    gps != null,
-  )
+  const {
+    workbook,
+    dispatchWb,
+    sheet,
+    layout,
+    activePanel,
+    dispatch: dispatchLayout,
+  } = useViewerWorkbook(base, gps != null)
+  const closing = useUndoClose(layout, dispatchLayout, sheet.id)
+  const dispatch = closing.send
+  const [closedSheet, setClosedSheet] = useState<{ sheet: Sheet; index: number } | null>(null)
+  const dismissSheet = useCallback(() => setClosedSheet(null), [])
+  const dispatchSheets = (action: WorkbookAction) => {
+    if (action.type === 'removeSheet') {
+      const index = workbook.sheets.findIndex((s) => s.id === action.id)
+      if (index >= 0) setClosedSheet({ sheet: workbook.sheets[index], index })
+    }
+    dispatchWb(action)
+  }
   const {
     selection,
     setSelection,
@@ -212,7 +253,12 @@ function LoadedLog({
     return ch && i >= 0 && i < ch.data.length ? ch.data[i] : undefined
   }, [editing, session])
   const viewBounds = useCallback((): [number, number] => view.bounds, [view])
-  const [showSide, setShowSide] = useState(true)
+  const showSide = useSidePanelOpen()
+  useShortcuts((key) => {
+    if (key !== 'r') return false
+    resetZoom()
+    return true
+  }, shown)
   const [showMath, setShowMath] = useState(false)
   const exportSetup = () => {
     download('dawg-viewer-setup.json', JSON.stringify({ ...currentSetup(), workbook }, null, 2))
@@ -310,20 +356,14 @@ function LoadedLog({
             </button>
           )
         )}
-        <span className="ml-2 text-xs text-zinc-500">Add</span>
-        {PANEL_TYPES.map(([kind, label, title]) => (
-          <button
-            key={kind}
-            type="button"
-            className={toolbarButton}
-            title={title}
-            onClick={() => dispatch({ type: 'addPanel', kind })}
-          >
-            {label}
-          </button>
-        ))}
+        <AddPanelMenu onAdd={(kind) => dispatch({ type: 'addPanel', kind })} />
         <span className="mx-1 h-4 w-px bg-zinc-800" />
-        <button type="button" className={toolbarButton} onClick={resetZoom}>
+        <button
+          type="button"
+          className={toolbarButton}
+          title="Show everything (R)"
+          onClick={resetZoom}
+        >
           Reset zoom
         </button>
         <button
@@ -352,7 +392,7 @@ function LoadedLog({
           </button>
         )}
         <span
-          className="ml-auto truncate text-xs text-zinc-500"
+          className="ml-auto min-w-24 flex-1 truncate text-right text-xs text-zinc-500"
           title={session.simulated ? session.note : session.path}
         >
           {session.simulated && (
@@ -367,7 +407,7 @@ function LoadedLog({
           type="button"
           className={showSide ? toolbarButtonActive : toolbarButton}
           title="Laps, statistics and values at the cursor"
-          onClick={() => setShowSide((s) => !s)}
+          onClick={() => sidePanelOpen.set(!showSide)}
         >
           Laps & stats
         </button>
@@ -513,14 +553,14 @@ function LoadedLog({
             onZoomLap={zoomLap}
             overlay={overlayOn && dView != null}
             onOverlay={setOverlayOn}
-            onClose={() => setShowSide(false)}
+            onClose={() => sidePanelOpen.set(false)}
           />
         )}
       </div>
 
       <WorksheetTabs
         workbook={workbook}
-        dispatch={dispatchWb}
+        dispatch={dispatchSheets}
         right={
           <>
             {notice && <span className="text-xs text-zinc-400">{notice}</span>}
@@ -551,6 +591,25 @@ function LoadedLog({
         }
       />
       <StatusBar session={session} sync={sync} view={view} />
+      {shown &&
+        (closedSheet ? (
+          <UndoToast
+            text={`Deleted the ${closedSheet.sheet.name} sheet`}
+            onUndo={() => {
+              dispatchWb({ type: 'restoreSheet', ...closedSheet })
+              dismissSheet()
+            }}
+            onDismiss={dismissSheet}
+          />
+        ) : (
+          closing.closed && (
+            <UndoToast
+              text={`Closed ${closing.closed.name}`}
+              onUndo={closing.undo}
+              onDismiss={closing.dismiss}
+            />
+          )
+        ))}
       {editingChannel && (
         <ChannelEditor
           name={editingChannel.id}

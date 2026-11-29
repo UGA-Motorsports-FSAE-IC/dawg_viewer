@@ -28,6 +28,7 @@ export type WorkbookAction =
   | { type: 'addSheet'; name?: string; layout?: Layout }
   | { type: 'duplicateSheet'; id: number }
   | { type: 'removeSheet'; id: number }
+  | { type: 'restoreSheet'; sheet: Sheet; index: number }
   | { type: 'renameSheet'; id: number; name: string }
   | { type: 'selectSheet'; id: number }
   | { type: 'moveSheet'; id: number; by: number }
@@ -80,6 +81,13 @@ export function workbookReducer(wb: Workbook, action: WorkbookAction): Workbook 
       const sheets = wb.sheets.filter((s) => s.id !== action.id)
       const activeId = wb.activeId === action.id ? sheets[Math.max(0, i - 1)].id : wb.activeId
       return { ...wb, sheets, activeId }
+    }
+    case 'restoreSheet': {
+      const { sheet, index } = action
+      if (wb.sheets.some((s) => s.id === sheet.id)) return wb
+      const sheets = [...wb.sheets]
+      sheets.splice(Math.min(index, sheets.length), 0, sheet)
+      return { ...wb, sheets, activeId: sheet.id }
     }
     case 'renameSheet':
       return {

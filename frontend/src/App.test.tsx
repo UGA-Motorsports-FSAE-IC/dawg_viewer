@@ -45,6 +45,36 @@ vi.mock('./views/ViewerView', () => ({
   ),
 }))
 
+vi.mock('./views/SimView', () => ({
+  SimView: ({
+    session,
+    onView,
+  }: {
+    session: { name: string } | null
+    onView: (made: object) => void
+  }) => (
+    <>
+      <p>Sim source: {session?.name ?? 'none'}</p>
+      <button
+        onClick={() =>
+          onView({
+            name: 'Simulated lap',
+            path: 'sim://lap',
+            note: '',
+            sampleRate: 0,
+            time: new Float64Array(),
+            channels: [],
+            byId: new Map(),
+            simulated: true,
+          })
+        }
+      >
+        View lap
+      </button>
+    </>
+  ),
+}))
+
 beforeEach(() => {
   vi.mocked(openLog).mockReset()
 })
@@ -73,6 +103,17 @@ describe('App navigation', () => {
     expect(screen.getByText('Live dashboard: default')).toBeVisible()
   })
 
+  it('switches tabs and lists the shortcuts from the keyboard', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.keyboard('{Control>}6{/Control}')
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument()
+    await user.keyboard('?')
+    expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it('opens a downloaded log in the viewer', async () => {
     const user = userEvent.setup()
     vi.mocked(openLog).mockResolvedValue({
@@ -90,6 +131,37 @@ describe('App navigation', () => {
     await user.click(screen.getByRole('button', { name: 'Open downloaded log' }))
     expect(await screen.findByText('run.csv')).toBeInTheDocument()
     expect(openLog).toHaveBeenCalledWith('run.csv')
+  })
+
+  it('goes back to the log a lap was simulated from until another log is opened', async () => {
+    const user = userEvent.setup()
+    const log = (name: string) => ({
+      name,
+      path: name,
+      note: '',
+      sampleRate: 0,
+      time: new Float64Array(),
+      channels: [],
+      byId: new Map(),
+    })
+    render(<App />)
+    const open = async (name: string) => {
+      vi.mocked(openLog).mockResolvedValue(log(name))
+      await user.click(screen.getByRole('button', { name: 'Logs' }))
+      await user.click(screen.getByRole('button', { name: 'Open downloaded log' }))
+      expect(await screen.findByText(name)).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Sim' }))
+    }
+    await open('first.csv')
+    await user.click(screen.getByRole('button', { name: 'View lap' }))
+    expect(screen.getByText('Simulated lap')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Sim' }))
+    expect(screen.getByText('Sim source: first.csv')).toBeInTheDocument()
+    await open('second.csv')
+    expect(screen.getByText('Sim source: second.csv')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'View lap' }))
+    await user.click(screen.getByRole('button', { name: 'Sim' }))
+    expect(screen.getByText('Sim source: second.csv')).toBeInTheDocument()
   })
 
   it('ignores another open request while a log is loading', async () => {

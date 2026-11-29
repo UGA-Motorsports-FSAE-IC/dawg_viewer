@@ -52,7 +52,7 @@ export function StatusHeader() {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-1.5 text-xs">
         {testing && (
           <span className="text-amber-300">
-            Test mode: a simulated car is driving. Nothing is read from or sent to the logger.
+            Simulated car. Nothing is read from or sent to the logger.
           </span>
         )}
         <label className={`flex items-center gap-2 ${testing ? 'hidden' : ''}`}>

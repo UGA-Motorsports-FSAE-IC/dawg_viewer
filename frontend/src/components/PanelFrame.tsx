@@ -14,6 +14,12 @@ import {
   type Panel,
 } from '../state/layout'
 
+// On a narrow plot the tools float over the legend while the header is pointed
+// at or focused, so the legend keeps the room. Other panels have controls in
+// the legend that floating tools would cover.
+const TOOLS_ON_HOVER =
+  '@max-[36rem]:absolute @max-[36rem]:inset-y-0 @max-[36rem]:right-0 @max-[36rem]:px-2 @max-[36rem]:opacity-0 @max-[36rem]:group-focus-within/head:opacity-100 @max-[36rem]:group-hover/head:opacity-100'
+
 const iconButton = 'shrink-0 px-1 text-zinc-600 hover:text-zinc-200'
 
 export function PanelFrame({
@@ -72,7 +78,7 @@ export function PanelFrame({
 
   return (
     <section
-      className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden border-l-2 bg-zinc-950 ${
+      className={`@container relative flex min-h-0 min-w-0 flex-col overflow-hidden border-l-2 bg-zinc-950 ${
         active ? 'border-red-500' : 'border-transparent'
       } ${panel.wide ? 'col-span-2' : ''}`}
       style={{ gridRow: `span ${rows}` }}
@@ -80,12 +86,14 @@ export function PanelFrame({
       data-panel-id={panel.id}
       data-rows={rows}
     >
-      <header className="flex items-center gap-3 border-b border-zinc-800 px-3 py-1 text-xs">
+      <header className="group/head relative flex items-center gap-3 border-b border-zinc-800 px-3 py-1 text-xs">
         <span className="shrink-0 text-zinc-500">{title}</span>
         <div className="flex max-h-12 min-w-0 flex-1 [scrollbar-width:thin] overflow-y-auto whitespace-nowrap">
           {legend}
         </div>
-        <div className="ml-auto flex shrink-0 items-center">
+        <div
+          className={`ml-auto flex shrink-0 items-center bg-zinc-950 ${panel.kind === 'time' ? TOOLS_ON_HOVER : ''}`}
+        >
           {tools}
           <button
             type="button"

@@ -178,3 +178,14 @@ describe('simulated channels', () => {
     expect(peak(make('', 1.5)?.latG)).toBeCloseTo(1.5, 2)
   })
 })
+
+it('gives the same channels when run again and different ones for another car', () => {
+  const { session, distance, laps } = outing(0.94)
+  const run = (c: typeof car) =>
+    simChannels(session, distance, null, laps, c, { source: 'auto', smooth: 3 }, true).map((x) => [
+      ...x.data,
+    ])
+  const first = run(car)
+  expect(run({ ...car, mass: car.mass * 1.5 })).not.toEqual(first)
+  expect(run(car)).toEqual(first)
+})

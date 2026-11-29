@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -108,6 +109,30 @@ func TestNormalizeCalibratesAndCombines(t *testing.T) {
 	if row[2] != "33.948" || row[4] != "10" {
 		t.Fatalf("row %v", row)
 	}
+}
+
+func TestNormalizeSharedNamesOrderAndBadValues(t *testing.T) {
+	nan := float32(math.NaN())
+	log := &Log{
+		// Ids 1 and 2 share a name and become A_1 and A_2; id 3 is really called A_1.
+		Names: map[uint8]string{1: "A", 2: "A", 3: "A_1", 4: "Bad", 9: "Unused"},
+		Entries: []LogEntry{
+			{20, 1, 7}, {0, 1, 1}, {0, 2, 5}, {20, 3, 9}, {10, 3, 4}, // out of order; 9 replaces 7
+			{0, 4, nan}, {10, 4, float32(math.Inf(1))}, {10, 200, 6},
+		},
+	}
+	tab, err := Normalize(log, Options{Hz: 100, Calibrate: map[string]func(float64) float64{
+		"A": func(v float64) float64 { return v * 10 },
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(tab.Columns, ","); got != "A_1,A_2,UNKNOWN_200" {
+		t.Fatalf("columns %s", got)
+	}
+	near(t, "A_1", column(t, tab, "A_1"), 10, 4, 9)
+	near(t, "A_2", column(t, tab, "A_2"), 50, 50, 50)
+	near(t, "UNKNOWN_200", column(t, tab, "UNKNOWN_200"), 6, 6, 6)
 }
 
 func TestNormalizeRejectsHugeSpans(t *testing.T) {
@@ -292,5 +317,47 @@ func TestLoadCSVFallsBackToRowOrderForUselessTimes(t *testing.T) {
 	}
 	if !strings.Contains(tab.Note, "only 2 different values") {
 		t.Fatalf("note %q", tab.Note)
+	}
+}
+
+func TestLoadCSVUnitsAndRowOrder(t *testing.T) {
+	head := "time,A,B\ns,rpm,psi\n"
+	inOrder := head + "0,1,10\n1,2,20\n2,3,30\n"
+	shuffled := head + "2,3,30\n0,1,10\n1,2,20\n"
+	var tabs []*Table
+	for _, text := range []string{inOrder, shuffled} {
+		tab, _, err := LoadCSV(strings.NewReader(text), Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fmt.Sprint(tab.Units) != "[rpm psi]" {
+			t.Fatalf("units changed by later rows: %v", tab.Units)
+		}
+		tabs = append(tabs, tab)
+	}
+	if fmt.Sprint(*tabs[0]) != fmt.Sprint(*tabs[1]) {
+		t.Fatalf("row order changed the table: %v, %v", *tabs[0], *tabs[1])
+	}
+}
+
+func TestWriteTableCSVValues(t *testing.T) {
+	tab := &Table{
+		TimeMS:  []float64{0, 10.5},
+		Columns: []string{"Lat", "A,B"},
+		Units:   []string{"", ""},
+		Precise: []bool{true, false},
+		Values:  [][]float64{{33.948000000000007, math.NaN()}, {0.1, math.Inf(1)}},
+	}
+	var out bytes.Buffer
+	if err := WriteTableCSV(&out, tab); err != nil {
+		t.Fatal(err)
+	}
+	var want strings.Builder
+	want.WriteString("timestamp_ms,Lat,\"A,B\"\n")
+	for i, ts := range []string{"0", "10.5"} {
+		want.WriteString(ts + "," + strconv.FormatFloat(tab.Values[0][i], 'f', -1, 64) + "," + strconv.FormatFloat(float64(float32(tab.Values[1][i])), 'f', -1, 32) + "\n")
+	}
+	if out.String() != want.String() {
+		t.Fatalf("got %q, want %q", out.String(), want.String())
 	}
 }

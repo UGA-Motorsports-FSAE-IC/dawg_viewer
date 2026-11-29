@@ -37,6 +37,9 @@ import { persisted } from '../state/storage'
 import { CarDiagram, type DiagramChannel } from './CarDiagram'
 import { SensorEditorDialog } from './SensorEditor'
 
+/** A row's tools take no room until the row is pointed at or has the keyboard focus. */
+const ON_HOVER = 'hidden group-focus-within:block group-hover:block'
+
 /** Values and bars repaint at most this often; a trailing paint catches the last change. */
 const PAINT_MS = 100
 
@@ -269,7 +272,7 @@ export const ChannelList = memo(function ChannelList({
 
   return (
     <aside
-      className="relative flex shrink-0 flex-col border-r border-zinc-800 bg-zinc-900/40"
+      className="@container relative flex shrink-0 flex-col border-r border-zinc-800 bg-zinc-900/40"
       style={{ width }}
     >
       <ResizeHandle width={width} />
@@ -279,16 +282,36 @@ export const ChannelList = memo(function ChannelList({
           className="w-full rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-sm outline-none placeholder:text-zinc-500 focus:border-red-500"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Filter channels"
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape') return
+            setQuery('')
+            e.currentTarget.blur()
+          }}
+          data-filter
+          placeholder="Filter channels  ( / )"
           autoComplete="off"
           spellCheck={false}
         />
       </div>
 
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto py-1">
-        {groups.length === 0 && (
-          <p className="px-3 py-2 text-sm text-zinc-600">No channels match</p>
-        )}
+        {groups.length === 0 &&
+          (channels.length === 0 ? (
+            <p className="px-3 py-2 text-sm text-zinc-500">
+              No channels yet. They appear here when data arrives.
+            </p>
+          ) : (
+            <div className="space-y-2 px-3 py-2 text-sm text-zinc-500">
+              <p>No channels match “{query.trim()}”.</p>
+              <button
+                type="button"
+                className="text-xs text-zinc-300 underline hover:text-white"
+                onClick={() => setQuery('')}
+              >
+                Clear the filter
+              </button>
+            </div>
+          ))}
         {groups.map(([group, list]) => {
           const out = readings ? list.filter((c) => levels[c.id]).length : 0
           const crit = out > 0 && list.some((c) => levels[c.id] === 'crit')
@@ -327,10 +350,10 @@ export const ChannelList = memo(function ChannelList({
                     <button
                       type="button"
                       aria-pressed={on}
-                      title={ch.label && ch.label !== ch.name ? ch.name : undefined}
+                      title={`${ch.label && ch.label !== ch.name ? `${title} (${ch.name})` : title}: ${tag.tag}`}
                       className={`flex min-w-0 flex-1 items-center gap-2 py-1 pl-3 text-left text-sm ${
                         on ? 'text-zinc-100' : 'text-zinc-400'
-                      } ${onEdit ? 'pr-1' : 'pr-3'}`}
+                      } pr-3`}
                       onClick={() => dispatch({ type: 'toggleChannel', channelId: ch.id })}
                     >
                       <span
@@ -339,10 +362,15 @@ export const ChannelList = memo(function ChannelList({
                       />
                       <span className="min-w-0 flex-1 truncate">{title}</span>
                       <span
-                        className={`shrink-0 rounded px-1 text-[9px] tracking-wide uppercase ${tag.className}`}
+                        className={`shrink-0 rounded px-1 text-[9px] tracking-wide uppercase ${
+                          origin === 'measured' ? '@max-[20rem]:sr-only' : ''
+                        } ${tag.className}`}
                         title={tag.title}
                       >
-                        {tag.tag}
+                        <span className="@max-[20rem]:sr-only">{tag.tag}</span>
+                        <span aria-hidden="true" className="@min-[20rem]:hidden">
+                          {tag.tag.slice(0, 4)}
+                        </span>
                       </span>
                       {readings && <span ref={rowRef(ch.id, 'value')} className={VALUE_CLASS.ok} />}
                       {/* A raw channel's unit is the RAW switch beside it. */}
@@ -379,7 +407,7 @@ export const ChannelList = memo(function ChannelList({
                         className={`shrink-0 px-1 text-xs ${
                           confirmDelete === ch.id
                             ? 'text-red-400'
-                            : 'text-zinc-600 opacity-0 group-hover:opacity-100 hover:text-red-300 focus-visible:opacity-100'
+                            : `text-zinc-400 hover:text-red-300 ${ON_HOVER}`
                         }`}
                         onClick={() => {
                           if (confirmDelete === ch.id) {
@@ -405,7 +433,7 @@ export const ChannelList = memo(function ChannelList({
                         className={`shrink-0 rounded px-1 text-[9px] tracking-wide uppercase ${
                           rawSet.has(ch.name)
                             ? 'bg-sky-950 text-sky-300'
-                            : 'text-zinc-600 opacity-0 group-hover:opacity-100 hover:text-zinc-200 focus-visible:opacity-100'
+                            : `text-zinc-400 hover:text-zinc-100 ${ON_HOVER}`
                         }`}
                         onClick={() => toggleRaw(ch.name)}
                       >
@@ -421,7 +449,7 @@ export const ChannelList = memo(function ChannelList({
                             ? 'Change the filter (or make a filtered copy of a math channel)'
                             : 'Make a filtered copy (low-pass, high-pass, band-pass…)'
                         }
-                        className="shrink-0 px-1 text-xs text-zinc-600 opacity-0 group-hover:opacity-100 hover:text-zinc-200 focus-visible:opacity-100"
+                        className={`shrink-0 px-1 text-xs text-zinc-400 hover:text-zinc-100 ${ON_HOVER}`}
                         onClick={() => onFilter(ch.id)}
                       >
                         ∿
@@ -432,7 +460,7 @@ export const ChannelList = memo(function ChannelList({
                         type="button"
                         aria-label={`Edit ${title}`}
                         title="Title, colour, group, unit and calibration"
-                        className="shrink-0 px-2 text-xs text-zinc-600 opacity-0 group-hover:opacity-100 hover:text-zinc-200 focus-visible:opacity-100"
+                        className={`shrink-0 px-2 text-xs text-zinc-400 hover:text-zinc-100 ${ON_HOVER}`}
                         onClick={() => onEdit(ch.id)}
                       >
                         ✎

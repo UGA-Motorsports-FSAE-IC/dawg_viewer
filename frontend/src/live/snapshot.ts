@@ -7,7 +7,7 @@ export const LIVE_PATH = 'live://session'
 
 export function createLiveSessionReader(store: LiveStore, colorFor: (name: string) => string) {
   let revision = -1
-  let time = new Float64Array(0)
+  let time: Float64Array = new Float64Array(0)
   let columns = new Map<string, Float64Array>()
   let previous: {
     channels: LiveChannel[]
@@ -37,7 +37,9 @@ export function createLiveSessionReader(store: LiveStore, colorFor: (name: strin
     )
       return previous.session
     if (changed) {
-      time = store.times().slice()
+      // No copy needed: a held store never changes rows it has handed out.
+      store.hold()
+      time = store.times()
       columns = new Map()
       revision = store.revision
     }
@@ -45,9 +47,8 @@ export function createLiveSessionReader(store: LiveStore, colorFor: (name: strin
     for (const c of channels) {
       let data = columns.get(c.name)
       if (!data) {
-        const column = store.column(c.name)
-        if (!column) continue
-        data = column.slice()
+        data = store.column(c.name) ?? undefined
+        if (!data) continue
         columns.set(c.name, data)
       }
       const meta = metas[c.name] ?? c.meta

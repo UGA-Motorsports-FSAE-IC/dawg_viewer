@@ -173,6 +173,9 @@ drops the oldest quarter.
 
 The Live tab reads mutable store views directly. Watching live data in the Viewer
 publishes an immutable snapshot at most once a second while that tab is visible.
+It holds the store's arrays instead of copying them: while held, dropping old
+rows moves the rest to new arrays, so rows already handed out never change.
+When nobody is watching, old rows are dropped in place.
 A store revision prevents copies and analysis when no rows changed. Metadata-only
 snapshot updates reuse the existing sample buffers.
 

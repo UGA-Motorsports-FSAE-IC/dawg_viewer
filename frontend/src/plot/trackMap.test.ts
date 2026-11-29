@@ -70,6 +70,69 @@ describe('track map whole-session trace', () => {
   })
 })
 
+describe('track map redraws', () => {
+  it('builds the whole trace again only when the data or the map view changes', () => {
+    let built = 0
+    vi.stubGlobal(
+      'Path2D',
+      class extends FakePath {
+        constructor() {
+          super()
+          built++
+        }
+      },
+    )
+    vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => {
+      fn(0)
+      return 0
+    })
+    const strokes: string[] = []
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      recordingContext(strokes) as never,
+    )
+    const host = document.createElement('div')
+    let width = 400
+    Object.defineProperty(host, 'clientWidth', { get: () => width })
+    Object.defineProperty(host, 'clientHeight', { value: 300 })
+    const resized: (() => void)[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class extends Observer {
+        constructor(fn: () => void) {
+          super()
+          resized.push(fn)
+        }
+      },
+    )
+    let data = { lat, lon, n }
+    const map = mountTrackMap(host, {
+      track: () => data,
+      highlights: () => [],
+      cursor: () => [],
+      beacon: () => null,
+    })
+    expect(built).toBe(1)
+    map.redraw()
+    map.redraw()
+    expect(built).toBe(1)
+    expect(strokes).toEqual([MUTED, MUTED, MUTED])
+    data = { ...data, n: n - 1 }
+    map.redraw()
+    expect(built).toBe(2)
+    data = { ...data, lat: lat.slice() }
+    map.redraw()
+    expect(built).toBe(3)
+    host
+      .querySelectorAll('canvas')[1]
+      .dispatchEvent(new WheelEvent('wheel', { deltaY: -100, clientX: 200, clientY: 150 }))
+    expect(built).toBe(4)
+    width = 500
+    for (const fn of resized) fn()
+    expect(built).toBe(5)
+    map.destroy()
+  })
+})
+
 describe('track map wheel', () => {
   function mount() {
     vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => {

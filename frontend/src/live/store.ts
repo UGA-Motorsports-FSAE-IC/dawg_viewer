@@ -8,6 +8,7 @@ export class LiveStore {
   private cols = new Map<string, Float64Array>()
   private updatedAt = new Map<string, number>()
   private listeners = new Set<() => void>()
+  private held = false
   revision = 0
   length = 0
 
@@ -62,11 +63,25 @@ export class LiveStore {
       return
     }
     const drop = this.cap >> 2
-    this.time.copyWithin(0, drop, this.length)
-    for (const col of this.cols.values()) col.copyWithin(0, drop, this.length)
+    if (this.held) {
+      // A snapshot for the Viewer is views into these arrays (snapshot.ts) and
+      // must not change, so leave them to it and move the rows to new ones.
+      this.time = grow(this.time.subarray(drop), this.cap)
+      for (const [name, col] of this.cols) this.cols.set(name, grow(col.subarray(drop), this.cap))
+      this.held = false
+    } else {
+      this.time.copyWithin(0, drop, this.length)
+      for (const col of this.cols.values()) col.copyWithin(0, drop, this.length)
+    }
     this.length -= drop
   }
 
+  /** Keeps views taken now unchanged: the next drop of old rows leaves these arrays alone. */
+  hold() {
+    this.held = true
+  }
+
+  /** The rows so far; only valid until the next append, unless the store is held. */
   times(): Float64Array {
     return this.time.subarray(0, this.length)
   }

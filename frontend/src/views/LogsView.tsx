@@ -17,6 +17,11 @@ function formatSize(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
+function formatWhen(ms: number) {
+  if (!ms) return ''
+  return new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+}
+
 const KIND_LABEL: Record<string, string> = {
   normalized: '100 Hz CSV',
   csv: 'CSV',
@@ -31,6 +36,9 @@ export function LogsView({ onOpen, opening = false }: Props) {
   const [busy, setBusy] = useState('')
   const [progress, setProgress] = useState<LogProgress | null>(null)
   const [error, setError] = useState('')
+  const [query, setQuery] = useState('')
+  const wanted = query.trim().toLowerCase()
+  const shownLocal = wanted ? local.filter((l) => l.name.toLowerCase().includes(wanted)) : local
 
   const refreshLocal = useCallback(async () => {
     try {
@@ -228,9 +236,26 @@ export function LogsView({ onOpen, opening = false }: Props) {
           </div>
         </section>
 
-        <section className="flex min-h-0 flex-col bg-zinc-950">
+        <section className="@container flex min-h-0 flex-col bg-zinc-950">
           <header className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2">
-            <h2 className="mr-auto text-sm font-medium">On this computer</h2>
+            <h2 className="mr-auto text-sm font-medium whitespace-nowrap">On this computer</h2>
+            {local.length > 0 && (
+              <input
+                aria-label="Filter logs"
+                data-filter
+                className="w-44 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs outline-none placeholder:text-zinc-500 focus:border-red-500"
+                placeholder="Filter logs  ( / )"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Escape') return
+                  setQuery('')
+                  e.currentTarget.blur()
+                }}
+                autoComplete="off"
+                spellCheck={false}
+              />
+            )}
             <button
               type="button"
               className={toolbarButton}
@@ -243,18 +268,38 @@ export function LogsView({ onOpen, opening = false }: Props) {
           <div className="min-h-0 flex-1 overflow-y-auto">
             <table className="w-full text-left text-xs">
               <tbody>
-                {local.map((l) => (
-                  <tr key={l.path} className="border-b border-zinc-900 hover:bg-zinc-900">
-                    <td className="truncate px-3 py-1.5 text-zinc-300" title={l.path}>
+                {shownLocal.map((l) => (
+                  <tr
+                    key={l.path}
+                    className="border-b border-zinc-900 hover:bg-zinc-900"
+                    title="Double-click to open"
+                    onDoubleClick={() => {
+                      if (!opening) onOpen(l.path)
+                    }}
+                  >
+                    <td
+                      className="w-full max-w-0 truncate px-3 py-1.5 text-zinc-300"
+                      title={[l.path, formatWhen(l.modified)].filter(Boolean).join(' · ')}
+                    >
                       {l.name}
                     </td>
-                    <td className="text-zinc-500">{KIND_LABEL[l.kind] ?? l.kind}</td>
-                    <td className="text-right text-zinc-500 tabular-nums">{formatSize(l.size)}</td>
-                    <td className="space-x-2 px-3 text-right whitespace-nowrap">
+                    <td className="pr-3 whitespace-nowrap text-zinc-400 tabular-nums @max-[40rem]:hidden">
+                      {formatWhen(l.modified)}
+                    </td>
+                    <td className="pr-3 whitespace-nowrap text-zinc-500">
+                      {KIND_LABEL[l.kind] ?? l.kind}
+                    </td>
+                    <td className="text-right whitespace-nowrap text-zinc-500 tabular-nums">
+                      {formatSize(l.size)}
+                    </td>
+                    <td
+                      className="space-x-2 px-3 text-right whitespace-nowrap"
+                      onDoubleClick={(e) => e.stopPropagation()}
+                    >
                       {l.kind === 'bin' && (
                         <button
                           type="button"
-                          className="text-zinc-400 hover:text-zinc-100"
+                          className={toolbarButton}
                           disabled={!!busy}
                           onClick={() => convert(l.path)}
                         >
@@ -263,7 +308,7 @@ export function LogsView({ onOpen, opening = false }: Props) {
                       )}
                       <button
                         type="button"
-                        className="text-sky-300 hover:text-sky-100"
+                        className={toolbarButton}
                         disabled={opening}
                         onClick={() => onOpen(l.path)}
                       >
@@ -274,7 +319,15 @@ export function LogsView({ onOpen, opening = false }: Props) {
                 ))}
                 {local.length === 0 && (
                   <tr>
-                    <td className="px-3 py-2 text-zinc-500">No logs downloaded yet</td>
+                    <td className="px-3 py-2 text-zinc-500">
+                      No logs here yet. Download one from the logger, or use Open file… for a log
+                      kept somewhere else.
+                    </td>
+                  </tr>
+                )}
+                {local.length > 0 && shownLocal.length === 0 && (
+                  <tr>
+                    <td className="px-3 py-2 text-zinc-500">No logs match “{query.trim()}”.</td>
                   </tr>
                 )}
               </tbody>

@@ -1,3 +1,4 @@
+import { mapColumn } from '../../data/columns'
 import { biquad } from '../spectrum'
 import { validFix } from '../track'
 
@@ -222,7 +223,7 @@ export function trackFromLog(
     at[j] = i - start + (b > a ? Math.min(1, Math.max(0, (target - a) / (b - a))) : 0)
   }
   const pick = (col: Float64Array) =>
-    Float64Array.from(at, (f) => {
+    mapColumn(at, (f) => {
       const lo = Math.floor(f)
       const hi = Math.min(col.length - 1, lo + 1)
       return col[lo] + (col[hi] - col[lo]) * (f - lo)
@@ -246,8 +247,8 @@ export function trackFromLog(
     const lon0 = lon[0]
     const kx = Math.cos(lat0 * RAD) * RAD * EARTH_R
     const ky = RAD * EARTH_R
-    x = pick(Float64Array.from(lon, (v) => (v - lon0) * kx))
-    y = pick(Float64Array.from(lat, (v) => (v - lat0) * ky))
+    x = pick(mapColumn(lon, (v) => (v - lon0) * kx))
+    y = pick(mapColumn(lat, (v) => (v - lat0) * ky))
     origin = { lat: lat0, lon: lon0 }
   }
 
@@ -257,10 +258,11 @@ export function trackFromLog(
     const rate = (count - 1) / Math.max(1e-6, inp.time[end] - inp.time[start])
     const ay = biquad(filled(inp.latG, start, end), rate, 2, 'low')
     const v = biquad(filled(inp.speed, start, end), rate, 2, 'low')
-    const raw = Float64Array.from(ay, (a, q) => {
+    const raw = new Float64Array(ay.length)
+    for (let q = 0; q < raw.length; q++) {
       const speed = Math.max(MIN_SPEED, v[q])
-      return Math.max(-MAX_CURVATURE, Math.min(MAX_CURVATURE, (a * G) / (speed * speed)))
-    })
+      raw[q] = Math.max(-MAX_CURVATURE, Math.min(MAX_CURVATURE, (ay[q] * G) / (speed * speed)))
+    }
     k = smooth(pick(raw), Math.round((o.smooth ?? 3) / step / 2))
   } else {
     const half = Math.max(1, Math.round((o.smooth ?? 4) / step / 2))

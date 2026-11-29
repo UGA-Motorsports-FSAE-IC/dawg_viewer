@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { LiveService } from '../bindings/dawg_viewer/services'
 import { SetupsDialog } from './components/SetupsDialog'
+import { ShortcutsDialog } from './components/ShortcutsDialog'
+import { focusFilter, MOD_LABEL, useShortcuts } from './components/shortcuts'
 import type { Session } from './data/session'
 import { firstBootLog, sampleLog, useActiveSetup, useSaveState } from './state/session'
 import { askOnStart, lastLog, savedWorkbook, showSimSheet } from './state/setup'
@@ -42,11 +44,14 @@ function App() {
   const testing = useTestMode()
   const [session, setSession] = useState<Session | null>(null)
   const [simOf, setSimOf] = useState<Session | null>(null)
+  // simOf is only for going back from a simulated lap; don't keep that log once another is open.
+  if (simOf && session && !session.simulated) setSimOf(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [setups, setSetups] = useState<'start' | 'manage' | null>(null)
   const [watching, setWatching] = useState(false)
   const [waitingLive, setWaitingLive] = useState(false)
+  const [helping, setHelping] = useState(false)
   const openingLog = useRef(false)
   const booted = useRef(false)
 
@@ -106,6 +111,18 @@ function App() {
     }
   }, [])
 
+  useShortcuts((key) => {
+    const at = /^mod\+([1-9])$/.exec(key)
+    const to = at && TABS[Number(at[1]) - 1]
+    if (to) setTab(to.id)
+    else if (key === 'mod+o') void load(pickAndOpenLog)
+    else if (key === '/') return focusFilter()
+    else if (key === '?') setHelping(true)
+    else return false
+    return true
+  })
+  const reopen = lastLog.get()
+
   return (
     <div className="flex h-full max-w-full min-w-0 flex-col overflow-hidden select-none">
       <nav className="flex min-w-0 flex-wrap items-center gap-1 border-b border-zinc-800 px-3">
@@ -122,11 +139,12 @@ function App() {
           className="mr-2 h-5 w-auto select-none"
           draggable={false}
         />
-        <h1 className="mr-4 text-sm font-semibold tracking-tight">Dawg Viewer</h1>
-        {TABS.map((t) => (
+        <h1 className="mr-4 text-sm font-semibold tracking-tight max-xl:sr-only">Dawg Viewer</h1>
+        {TABS.map((t, i) => (
           <button
             key={t.id}
             type="button"
+            title={`${MOD_LABEL}+${i + 1}`}
             onClick={() => setTab(t.id)}
             className={`border-b-2 px-3 py-2 text-sm ${
               tab === t.id
@@ -176,7 +194,7 @@ function App() {
           )}
           {testing && (
             <span className="rounded border border-amber-500/50 bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-300">
-              TEST MODE · simulated car, not real data
+              TEST MODE · not real data
             </span>
           )}
           <button
@@ -205,11 +223,20 @@ function App() {
           >
             {testing ? 'Exit test mode' : 'Test mode'}
           </button>
+          <button
+            type="button"
+            aria-label="Keyboard shortcuts"
+            title="Keyboard shortcuts (?)"
+            className="rounded border border-zinc-700 px-2 py-0.5 text-xs text-zinc-400 hover:text-zinc-100"
+            onClick={() => setHelping(true)}
+          >
+            ?
+          </button>
           {version && <span className="text-xs text-zinc-600">v{version}</span>}
         </span>
       </nav>
       <div className={`min-h-0 min-w-0 flex-1 overflow-hidden ${tab === 'live' ? '' : 'hidden'}`}>
-        <LiveView layoutMode={liveLayoutMode} />
+        <LiveView layoutMode={liveLayoutMode} shown={tab === 'live'} />
       </div>
       {tab === 'logs' && (
         <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -221,6 +248,9 @@ function App() {
           session={session}
           loading={loading}
           error={error}
+          shown={tab === 'viewer'}
+          reopen={reopen || undefined}
+          onReopen={() => void load(() => openLog(reopen))}
           onOpenFile={() => load(pickAndOpenLog)}
           watching={watching}
           waitingLive={watching && waitingLive}
@@ -271,6 +301,7 @@ function App() {
           <SettingsView layoutMode={liveLayoutMode} onLayoutMode={changeLiveLayoutMode} />
         </div>
       )}
+      {helping && <ShortcutsDialog onClose={() => setHelping(false)} />}
       {setups && (
         <SetupsDialog
           startup={setups === 'start'}

@@ -104,3 +104,23 @@ describe('workbook', () => {
     expect(workbookReducer(next, { type: 'removeChannel', channelId: 'missing' })).toBe(next)
   })
 })
+
+describe('restorePanel', () => {
+  it('puts a closed panel back where it was and makes it active', () => {
+    const before = makeLayout([['A'], ['B'], ['C']])
+    const closed = layoutReducer(before, { type: 'removePanel', panelId: 2 })
+    const back = layoutReducer(closed, {
+      type: 'restorePanel',
+      panel: before.panels[1],
+      index: 1,
+    })
+    expect(back.panels).toEqual(before.panels)
+    expect(back.activeId).toBe(2)
+  })
+
+  it('never replaces a different panel that has the same id', () => {
+    const other = makeLayout([['X']])
+    const panel = makeLayout([['A']]).panels[0]
+    expect(layoutReducer(other, { type: 'restorePanel', panel, index: 0 })).toBe(other)
+  })
+})

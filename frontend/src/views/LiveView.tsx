@@ -4,6 +4,9 @@ import { ChannelEditor } from '../components/ChannelEditor'
 import { PlotContextMenu } from '../components/PlotContextMenu'
 import { ChannelList, type ListChannel } from '../components/ChannelList'
 import { RangeBar } from '../components/RangeBar'
+import { useShortcuts } from '../components/shortcuts'
+import { UndoToast } from '../components/UndoToast'
+import { useUndoClose } from '../components/useUndoClose'
 import { LiveGraphStack } from '../components/LiveGraphStack'
 import { defaultGroup } from '../data/groups'
 import {
@@ -60,14 +63,27 @@ const readings = withRaw(
   formatRaw,
 )
 
-export function LiveView({ layoutMode = 'default' }: { layoutMode?: LiveLayoutMode }) {
+export function LiveView({
+  layoutMode = 'default',
+  shown = true,
+}: {
+  layoutMode?: LiveLayoutMode
+  shown?: boolean
+}) {
   useEffect(startLive, [])
   const info = useInfo()
   const channels = useChannels()
   const laps = useLiveLaps()
   const lapMarks = useMemo(() => lapMarkers(laps), [laps])
   const metas = info?.channels ?? NO_METAS
-  const [layout, dispatch] = useReducer(layoutReducer, initialLayout)
+  const [layout, dispatchLayout] = useReducer(layoutReducer, initialLayout)
+  const closing = useUndoClose(layout, dispatchLayout)
+  const dispatch = closing.send
+  useShortcuts((key) => {
+    if (key !== 'r') return false
+    resumeFollow()
+    return true
+  }, shown)
   const activePanel = layout.panels.find((p) => p.id === layout.activeId)
 
   const { follow, windowS } = useFollow()
@@ -165,7 +181,7 @@ export function LiveView({ layoutMode = 'default' }: { layoutMode?: LiveLayoutMo
             <button
               type="button"
               className={follow ? toolbarButtonActive : toolbarButton}
-              title="Keep the plots on the newest data"
+              title="Keep the plots on the newest data (R)"
               onClick={resumeFollow}
             >
               {follow ? '● Live' : 'Resume live'}
@@ -235,6 +251,13 @@ export function LiveView({ layoutMode = 'default' }: { layoutMode?: LiveLayoutMo
           />
         </div>
       </div>
+      {shown && closing.closed && (
+        <UndoToast
+          text={`Closed ${closing.closed.name}`}
+          onUndo={closing.undo}
+          onDismiss={closing.dismiss}
+        />
+      )}
       {editingChannel && (
         <ChannelEditor
           name={editingChannel.id}

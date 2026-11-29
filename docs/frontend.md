@@ -69,7 +69,9 @@ their precision).
 - Columns grow by doubling up to `maxRows`; after that the oldest quarter is
   dropped when full. This bounds memory.
 - `times()` and `column()` return views that are only valid until the next
-  append.
+  append. After `hold()` the views stay unchanged: the next drop of old rows
+  moves the rest to new arrays instead of shifting them in place, which takes
+  longer, so only Viewer snapshots hold the store.
 - `lastUpdate(name)` is the time of the newest row that actually carried the
   channel (not a repeated value); the top strip uses it for its age dots.
 
@@ -130,6 +132,20 @@ hooks, and the "same range" check stops the echo.
   expose bin count, XY menus expose axis bounds, and Spectrum menus expose FFT
   window size. `zoom(factor)` backs the − / + header buttons and zooms
   x about the middle of the view, which the other synced plots follow.
+
+## Shortcuts and undo
+
+`useShortcuts` (components/shortcuts.ts) turns key presses into names such as
+`mod+o` or `/`. It ignores typing in a field, held keys and anything pressed
+while a dialog or menu is open. App handles tabs, opening a log, the filter box
+(`input[data-filter]` on screen) and the list of shortcuts; Live and the Viewer
+handle `R` only while their tab is shown.
+
+`useUndoClose` wraps a layout dispatch and remembers the last closed panel, its
+place and its sheet; `restorePanel` puts it back. It returns the same dispatch
+function every render so memoized panels don't re-render. The Viewer does the
+same for worksheets with `restoreSheet`. Both leave a different panel or sheet
+with the same id alone.
 
 ## Top strip (live/TopStrip.tsx)
 
@@ -1140,5 +1156,6 @@ so they do not capture a stale live snapshot.
 `live/liveSession.ts` supplies the application's connection state. App still
 refreshes once a second only while watching in the visible Viewer tab. No sample
 revision change means no new snapshot; metadata-only changes reuse numeric buffers.
-Each changed sample batch is still copied in full, appropriate to the usual
-five-minute session. Longer retained histories remain supported by existing settings.
+A snapshot is views of the store's columns, not a copy, so it costs the same
+however long the history is. It holds the store (`LiveStore.hold`) so the rows it
+handed out never change.

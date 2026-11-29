@@ -11,6 +11,8 @@ export function useRecalibration(
   const [recal, setRecal] = useState<{ session: Session; data: Map<string, Float64Array> } | null>(
     null,
   )
+  // Reloading the log drops the recalibrated columns and, with them, the old copy of the log.
+  if (recal && recal.session !== loaded) setRecal(null)
   const base = useMemo(() => {
     if (!recal || recal.session !== loaded) return loaded
     const channels = loaded.channels.map((c) => {

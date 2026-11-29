@@ -45,6 +45,7 @@ export function mountTrackMap(host: HTMLElement, opts: TrackMapOptions) {
   let size = { w: 0, h: 0 }
   let highlightCount = 0
   let redrawBase = () => {}
+  let whole: { path: Path2D; from: unknown[] } | null = null
 
   const project = (la: number, lo: number): [number, number] => [(lo - lon0) * kx, (la - lat0) * ky]
   const toPx = (x: number, y: number): [number, number] => [
@@ -136,8 +137,15 @@ export function mountTrackMap(host: HTMLElement, opts: TrackMapOptions) {
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
     if (opts.showTrace?.() ?? true) {
-      const all = new Path2D()
-      trace(0, t.n - 1, () => all)
+      // The whole trace only changes with the data or the map's own view, not
+      // when the plots zoom, so keep its path until one of those does.
+      const from = [t.lat, t.lon, t.n, lat0, lon0, cx, cy, scale, w, h]
+      if (!whole || whole.from.some((v, i) => v !== from[i])) {
+        const path = new Path2D()
+        trace(0, t.n - 1, () => path)
+        whole = { path, from }
+      }
+      const all = whole.path
       if (bg) {
         ctx.strokeStyle = 'rgba(9, 9, 11, 0.55)'
         ctx.lineWidth = 4

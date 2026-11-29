@@ -4,6 +4,7 @@ import { selectKth } from '../analysis/stats'
 import type { Limits } from '../data/limits'
 import { innerAxes } from './innerAxes'
 import { limitBands } from './limitBands'
+import { linePath } from './linePath'
 import { valueTags } from './valueTags'
 import { wheelStep } from './wheelStep'
 
@@ -78,6 +79,32 @@ function spikeFreeExtent(u: uPlot, key: string): [number, number] | null {
   const lo = selectKth(values, k, 0, n - 1)
   const hi = selectKth(values, n - 1 - k, k, n - 1)
   return [lo, hi]
+}
+
+// Lowest and highest value in view on one scale, as uPlot works it out.
+function viewExtent(u: uPlot, key: string): [number, number] | null {
+  let lo = Infinity
+  let hi = -Infinity
+  for (let i = 1; i < u.series.length; i++) {
+    const s = u.series[i]
+    if (s.scale !== key || s.show === false) continue
+    const d = u.data[i] as ArrayLike<number | null | undefined>
+    let i0 = s.idxs?.[0] ?? 0
+    const i1 = s.idxs?.[1] ?? d.length - 1
+    while (i0 <= i1 && d[i0] == null) i0++
+    if (i0 > i1) continue
+    let min = d[i0]!
+    let max = min
+    for (let j = i0; j <= i1; j++) {
+      const v = d[j]
+      if (v == null) continue
+      if (v < min) min = v
+      else if (v > max) max = v
+    }
+    lo = Math.min(lo, min)
+    hi = Math.max(hi, max)
+  }
+  return lo === Infinity || hi === -Infinity ? null : [lo, hi]
 }
 
 export interface MountedPlot {
@@ -218,8 +245,9 @@ export function mountPlot(host: HTMLElement, opts: PlotOptions): MountedPlot {
     const set = manualY[key]
     if (set) return set
     const robust = spikeFree ? spikeFreeExtent(self, key) : null
-    const lo = robust ? robust[0] : min
-    const hi = robust ? robust[1] : max
+    // While spikes are ignored uPlot doesn't look for the min and max (see
+    // setSpikeFree), so find them here when there are too few samples to tell.
+    const [lo, hi] = robust ?? (spikeFree ? viewExtent(self, key) : null) ?? [min, max]
     if (lo == null || hi == null) return [null, null] as unknown as uPlot.Range.MinMax
     return uPlot.rangeNum(lo, hi, Y_PAD)
   }
@@ -253,6 +281,7 @@ export function mountPlot(host: HTMLElement, opts: PlotOptions): MountedPlot {
           stroke: s.color,
           width: 1.25,
           dash: s.dash,
+          paths: linePath,
           points: { show: false },
         })),
       ],
@@ -358,6 +387,11 @@ export function mountPlot(host: HTMLElement, opts: PlotOptions): MountedPlot {
     },
     setSpikeFree(on) {
       spikeFree = on
+      // uPlot would read every sample in view for a min and max that
+      // spikeFreeExtent replaces; that is most of a zoom step on a long log.
+      u.series.forEach((s, i) => {
+        if (i > 0) s.auto = !on
+      })
       refitY()
     },
     setYBounds(bounds) {
