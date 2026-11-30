@@ -115,7 +115,7 @@ The vehicle simulation itself runs entirely in the frontend.
   `frontend/src/live/connection.ts`).
 
 The frontend side is described in [frontend.md](frontend.md). In short, the
-`LiveStore` turns sparse rows into equal-length columns, and plots, the top strip, the channel list and
+`LiveStore` turns sparse rows into equal-length columns, and plots, the channel list and
 the follow controller read those columns directly on every frame without
 going through React.
 
@@ -125,7 +125,7 @@ The car reads RPM from the ECU's CAN frame `0x5F0` and sends
 `0B 04 <6500.0>`. The listener receives it; the hub checks the sender, decodes
 it, looks up 11 → `RPM` and adds `{RPM: 6500}` to a row. Within 50 ms the next
 frame carries that row to the frontend, which appends it to the `RPM` column;
-the pinned RPM value shows 6500, the channel list moves its marker, and the plot extends and slides
+the channel list shows 6500 and moves its marker, and the plot extends and slides
 to keep the last 30 s in view.
 
 ## Concurrency

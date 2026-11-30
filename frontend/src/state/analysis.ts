@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { MathDef } from '../analysis/math'
 import type { Beacon } from '../analysis/track'
+import { metresTo } from '../analysis/sectors'
 import type { LapMode, TrackSettings } from '../analysis/settings'
 import { isObject, persisted } from './storage'
 
@@ -72,7 +73,8 @@ export const validTrack = (v: unknown): v is TrackSettings =>
   typeof v.fuse === 'boolean' &&
   (v.lapMode === undefined || LAP_MODES.includes(v.lapMode as LapMode)) &&
   (v.finish === undefined || v.finish === null || validBeacon(v.finish)) &&
-  (v.runLength === undefined || (typeof v.runLength === 'number' && v.runLength >= 0))
+  (v.runLength === undefined || (typeof v.runLength === 'number' && v.runLength >= 0)) &&
+  (v.sectors === undefined || (Array.isArray(v.sectors) && v.sectors.every(validBeacon)))
 
 export const track = persisted<TrackSettings>('track.v2', DEFAULT_TRACK, validTrack)
 export const useTrack = () => useSyncExternalStore(track.subscribe, track.get)
@@ -142,3 +144,19 @@ export const launch = persisted<LaunchSettings>('launch.v3', DEFAULT_LAUNCH, val
 export const useLaunch = () => useSyncExternalStore(launch.subscribe, launch.get)
 export const updateLaunch = (patch: Partial<LaunchSettings>) =>
   launch.set({ ...launch.get(), ...patch })
+
+/**
+ * Adds a sector split at p, or removes the split within `nearMetres` of it.
+ * `order` puts the splits in the order a lap passes them.
+ */
+export function toggleSector(
+  p: Beacon,
+  nearMetres: number,
+  order: (splits: Beacon[]) => Beacon[] = (s) => s,
+) {
+  const now = track.get().sectors ?? []
+  const hit = now.findIndex((s) => metresTo(s.lat, s.lon, p) <= nearMetres)
+  updateTrack({ sectors: hit >= 0 ? now.filter((_, i) => i !== hit) : order([...now, p]) })
+}
+
+export const clearSectors = () => updateTrack({ sectors: [] })

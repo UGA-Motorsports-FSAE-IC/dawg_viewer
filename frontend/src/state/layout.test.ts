@@ -66,7 +66,7 @@ describe('workbook', () => {
       ['spectrum', ['AccelZ']],
     ])
     const driver = wb.sheets[0].layout.panels
-    expect(driver.map((p) => p.kind)).toEqual(['time', 'map', 'xy'])
+    expect(driver.map((p) => p.kind)).toEqual(['time', 'map', 'xy', 'sectors'])
     expect(validWorkbook(wb)).toBe(true)
   })
 

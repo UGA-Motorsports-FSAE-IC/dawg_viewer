@@ -4,7 +4,7 @@ React + TypeScript + Tailwind, built with Vite, plots drawn with uPlot.
 
 ```
 src/App.tsx        tabs (Live / Logs / Viewer / Sim / Car / Settings)
-src/live/          live view: connection, store, follow mode, top strip, plots, status bar
+src/live/          live view: connection, store, follow mode, plots, status bar
 src/views/         LiveView, LogsView, ViewerView, SimView, CarView, SettingsView
 src/viewer/        pure session analysis plus focused React controllers
 src/analysis/      pure numerical stages; analysis/sim/ is the vehicle simulation
@@ -73,7 +73,7 @@ their precision).
   moves the rest to new arrays instead of shifting them in place, which takes
   longer, so only Viewer snapshots hold the store.
 - `lastUpdate(name)` is the time of the newest row that actually carried the
-  channel (not a repeated value); the top strip uses it for its age dots.
+  channel (not a repeated value).
 
 ## live/follow.ts — follow mode
 
@@ -118,7 +118,8 @@ hooks, and the "same range" check stops the echo.
   step by the scroll distance, at most one mouse notch per event, so a
   touchpad's many small events add up to the same zoom as a wheel. A touchpad
   pinch, which arrives as ctrl+wheel, zooms by as much as the fingers spread.
-  The track map uses the same steps, so it zooms and pans sideways alike.
+  The track map uses the same steps, so it zooms and pans sideways alike. The
+  range bar under the plots pans by the same steps (`wheelPan`).
 - A left click on a time plot pins one sample across the synced plots and their
   readouts. Another click moves the pin; Escape clears it. Dragging still zooms.
   Live pins clear when their sample leaves the rolling buffer.
@@ -146,20 +147,6 @@ place and its sheet; `restorePanel` puts it back. It returns the same dispatch
 function every render so memoized panels don't re-render. The Viewer does the
 same for worksheets with `restoreSheet`. Both leave a different panel or sheet
 with the same id alone.
-
-## Top strip (live/TopStrip.tsx)
-
-One row above the live plots. Pinned channels from the profile, in `order`,
-are shown as plain numbers (`large` makes the number bigger); the number turns
-amber or red past its warn or crit limit. A small dot before each label
-shows its age: green when fresh to red at 10 s, then dimming (`ageColor` in
-`live/format.ts`). After the pinned values comes a chip for every channel
-with limits that is out of range, critical first, or "All channels in range"
-when none is (shown only once data has arrived). Values, colours and ages
-are written to the DOM on each frame and every 500 ms (ages keep growing when
-no data arrives); React re-renders only when the set of chips changes. A chip
-appears and goes the moment its channel crosses a limit. The strip is hidden
-when no channel is pinned or has limits.
 
 ## Channel list values and range bars (components/ChannelList.tsx)
 
@@ -194,8 +181,7 @@ with a trailing paint; rows that appear (for example after clearing the
 filter) are painted at once. React renders the value span and the bar with
 constant props and finds the bar's parts by `data-part`, so it never rewrites
 what was painted. The list re-renders only when a channel's level changes.
-Levels come from `levelOf` in `data/limits.ts`; the level colours are shared
-with the top strip through `ui.ts`.
+Levels come from `levelOf` in `data/limits.ts` and level colours from `ui.ts`.
 
 ## Plots (live/LivePlotPanel.tsx)
 
@@ -517,6 +503,35 @@ formula the filters follow. Making a channel with a name that already
 belongs to a math channel replaces it; a name a log channel already uses is
 refused.
 
+### Sectors (analysis/sectors.ts, components/SectorsPanel.tsx, viewer/sectorModel.ts)
+
+Sector splits are points on the track stored with the track settings
+(`track.sectors`, in track order); sector 1 runs from start/finish to the
+first split. On a map panel, **Add sectors** turns clicks into splits:
+a click adds a split at the nearest fix, a click within about 12 px of a
+split removes it (`toggleSector`), and **Clear sectors** removes them all.
+New splits are put in the order a full lap passes them (`orderSplits`).
+Maps draw each split as a grey bar across the track labelled with the
+sector it starts (S2, S3…), and start/finish as a white bar.
+
+A lap passes a split where it comes closest to it within the gate (the larger
+of the start/finish gate and 25 m), the earliest fix on a tie. A sector whose
+split a lap never reached, or reached out of order, has no time.
+
+The Sectors panel compares a lap with a reference, sector by sector: with
+laps overlaid, the ref lap (slot 0) against the next one; otherwise the lap
+under the cursor (or the last lap) against the fastest. Each row shows the
+times, the difference (blue gains, amber losses) as a bar centred on zero,
+and zooms to the sector when clicked: the lap's times, or the ref lap's
+distance when overlaid. The sector the cursor is in is highlighted. Under the
+rows: the theoretical best (the best of each sector added up) and a table of
+every timed lap's sectors with the best of each in violet. The Driver sheet
+gets a Sectors panel when the log has GPS.
+
+Live, `createLapTimer` also records each pass of each split (`splits` in
+`LiveLaps`; a split passed again within 3 s is the same pass), and changing
+the splits times the buffered data again.
+
 ### G-G envelope (analysis/gg.ts)
 
 When both axes of an XY panel are accelerations the panel uses equal scales
@@ -526,6 +541,16 @@ inflate it; directions without data are interpolated from their neighbours.
 The area is the polygon's (shoelace formula) and the "G-G circle" is the
 circle with the same area. Both follow the zoom and are drawn per lap when
 overlaying.
+
+The panel reads it with three tiles in its top-right corner
+(`ggStats`, analysis/ggStats.ts): the envelope's area, the radius of the
+equal-area circle and the most sideways grip the envelope reaches, each with
+its difference from the comparison (blue for more grip, amber for less).
+With laps overlaid the comparison is the ref lap, drawn under the others
+with grey points and a dashed envelope; otherwise it is the saved G-G picked
+in **Compare**. The 0.5 g rings are labelled, and each axis end is named
+from the channel name where it says, for example "+accel" and "−brake" from
+"Long G (+accel −brake)" (`axisEnds`).
 
 ### Launch analysis (analysis/launch.ts, components/LaunchPanel.tsx)
 
@@ -565,8 +590,6 @@ get no button. Values the calibration never reaches come back as NaN (a gap).
   kept per channel (`rawColumnInto`), on a `raw` scale with raw-unit limit
   bands. Viewer plots swap in a channel copy whose data is converted once per
   column and calibration (`cachedRawColumn`).
-- Pinned numbers show the raw reading; their colour and the warning chips
-  still follow the calibrated value.
 - Calibrations are matched by channel name from the profile selected on the
   Live tab, like limits.
 
@@ -1098,11 +1121,21 @@ points against speed, RPM or distance with no shared time axis.
 
 ## Live track map (live/LiveMap.tsx)
 
-The Live tab's "Track map" shows the car on the GPS trace with the last two
-minutes highlighted, and lap times from the same start/finish beacon as the
-Viewer. The map draws raw GPS (no gap filling). The lap times come from
-`liveLaps` (live/laps.ts), which runs whether or not the map is open. The map re-fits the track as it grows until you zoom or pan. It takes
-the same map background as the Viewer's maps.
+The Live tab's "Track map" is a panel in the plot stack (below the plots in
+the default layout, a tile in bento), not a side column. It draws with
+`look: 'live'` (plot/trackMap.ts): the whole trace as a wide dark band, the
+last two minutes in red on it, the start/finish line and sector splits as
+bars across the track, and the car as a large dot. The map draws raw GPS (no
+gap filling) and re-fits the track as it grows until you zoom or pan. It
+takes the same map background as the Viewer's maps.
+
+Beside the map: the current lap (ticking every frame through refs), the gap
+to the best lap at the last split passed (`gapToBest`, negative is ahead),
+the last and best laps, and a sector table with the lap in progress (the
+running sector counts up), its difference to the best of each sector, and
+the best sectors. All of it comes from `liveLaps` and `liveSectors`
+(live/lapSectors.ts). **Move start/finish** and **Add sectors** pick on the
+map like the Viewer's map panel.
 
 ## Live laps (live/laps.ts)
 

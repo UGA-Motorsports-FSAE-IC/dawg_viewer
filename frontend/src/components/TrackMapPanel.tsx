@@ -1,11 +1,12 @@
 import { memo, useEffect, useRef, useState, type Dispatch } from 'react'
 import { rangeStats } from '../analysis/stats'
-import type { Gps } from '../analysis/track'
+import { orderSplits } from '../analysis/sectors'
+import type { Gps, Lap } from '../analysis/track'
 import type { Session } from '../data/session'
 import { RAMP_CSS } from '../plot/canvas'
 import type { ViewSync } from '../plot/sync'
 import { mountTrackMap } from '../plot/trackMap'
-import { updateTrack, useTrack } from '../state/analysis'
+import { clearSectors, toggleSector, updateTrack, useTrack } from '../state/analysis'
 import { useMapSource } from '../state/mapBackground'
 import type { LayoutAction, Panel } from '../state/layout'
 import { toolbarButton, toolbarButtonActive } from '../ui'
@@ -13,12 +14,16 @@ import type { XView } from '../viewer/xview'
 import { MapBackgroundSelect } from './MapBackgroundSelect'
 import { ChannelSelect, PanelFrame } from './PanelFrame'
 
+const NO_SECTORS: never[] = []
+
 interface Props {
   panel: Panel
   index: number
   active: boolean
   session: Session
   gps: Gps | null
+  /** Laps of the log, to put new sector splits in track order. */
+  laps?: Lap[]
   view: XView
   sync: ViewSync
   dispatch: Dispatch<LayoutAction>
@@ -30,6 +35,7 @@ export const TrackMapPanel = memo(function TrackMapPanel({
   active,
   session,
   gps,
+  laps,
   view,
   sync,
   dispatch,
@@ -37,10 +43,13 @@ export const TrackMapPanel = memo(function TrackMapPanel({
   const hostRef = useRef<HTMLDivElement>(null)
   const loRef = useRef<HTMLSpanElement>(null)
   const hiRef = useRef<HTMLSpanElement>(null)
-  const { beacon } = useTrack()
-  const [picking, setPicking] = useState(false)
+  const { beacon, sectors = NO_SECTORS, radius } = useTrack()
+  // What a click on the map sets: the start/finish line, or a sector split.
+  const [picking, setPicking] = useState<'beacon' | 'sector' | null>(null)
   const pickRef = useRef(picking)
   const beaconRef = useRef(beacon)
+  const sectorsRef = useRef(sectors)
+  const lapsRef = useRef(laps)
   const background = useMapSource()
   const backgroundRef = useRef(background)
   const showTrace = !panel.hideTrace
@@ -80,12 +89,25 @@ export const TrackMapPanel = memo(function TrackMapPanel({
       cursor: () =>
         cursorIdx == null ? [] : view.samplesAt(cursorIdx).map((i, slot) => ({ i, slot })),
       beacon: () => beaconRef.current,
-      pickActive: () => pickRef.current,
+      sectors: () => sectorsRef.current,
+      pickActive: () => pickRef.current !== null,
+      pickHint: () =>
+        pickRef.current === 'sector'
+          ? 'Click the track to add a sector split, or click a split to remove it'
+          : 'Click the start/finish line on the track',
       background: () => backgroundRef.current,
       showTrace: () => showTraceRef.current,
-      onPick: (lat, lon) => {
+      onPick: (lat, lon, mpp) => {
+        if (pickRef.current === 'sector') {
+          // Order new splits along a full lap, so S1, S2… follow the track.
+          const lap = lapsRef.current?.find((l) => l.kind === 'lap')
+          toggleSector({ lat, lon }, Math.max(8, 12 * mpp), (all) =>
+            lap ? orderSplits(gps.lat, gps.lon, lap, all, Math.max(radius, 30)) : all,
+          )
+          return
+        }
         updateTrack({ beacon: { lat, lon } })
-        setPicking(false)
+        setPicking(null)
       },
     })
     redrawRef.current = map.redraw
@@ -100,15 +122,19 @@ export const TrackMapPanel = memo(function TrackMapPanel({
       map.destroy()
       redrawRef.current = () => {}
     }
+    // radius only orders new splits; the map needn't be rebuilt for it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gps, colorCh, view, sync])
 
   useEffect(() => {
     pickRef.current = picking
     beaconRef.current = beacon
+    sectorsRef.current = sectors
+    lapsRef.current = laps
     backgroundRef.current = background
     showTraceRef.current = showTrace
     redrawRef.current()
-  }, [beacon, picking, background, showTrace])
+  }, [beacon, sectors, laps, picking, background, showTrace])
 
   return (
     <PanelFrame
@@ -154,11 +180,35 @@ export const TrackMapPanel = memo(function TrackMapPanel({
           {gps && (
             <button
               type="button"
-              className={picking ? toolbarButtonActive : toolbarButton}
+              className={picking === 'beacon' ? toolbarButtonActive : toolbarButton}
               title="Click the track where the start/finish line is; laps are timed from there"
-              onClick={() => setPicking((p) => !p)}
+              onClick={() => setPicking((p) => (p === 'beacon' ? null : 'beacon'))}
             >
-              {picking ? 'Click the track…' : beacon ? 'Move start/finish' : 'Set start/finish'}
+              {picking === 'beacon'
+                ? 'Click the track…'
+                : beacon
+                  ? 'Move start/finish'
+                  : 'Set start/finish'}
+            </button>
+          )}
+          {gps && (
+            <button
+              type="button"
+              aria-pressed={picking === 'sector'}
+              className={picking === 'sector' ? toolbarButtonActive : toolbarButton}
+              title="Click the track to add sector splits; click a split to remove it"
+              onClick={() => setPicking((p) => (p === 'sector' ? null : 'sector'))}
+            >
+              {picking === 'sector'
+                ? 'Done'
+                : sectors.length
+                  ? `Sectors (${sectors.length + 1})`
+                  : 'Add sectors'}
+            </button>
+          )}
+          {gps && picking === 'sector' && sectors.length > 0 && (
+            <button type="button" className={toolbarButton} onClick={clearSectors}>
+              Clear sectors
             </button>
           )}
         </div>

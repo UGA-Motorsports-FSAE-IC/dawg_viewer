@@ -6,6 +6,8 @@ export interface TrackSettings {
   finish?: Beacon | null
   runLength?: number
   beacon: Beacon | null
+  /** Sector split points in track order; sector 1 runs from start/finish to the first. */
+  sectors?: Beacon[]
   radius: number
   minLap: number
   distance: 'auto' | 'gps' | 'speed'

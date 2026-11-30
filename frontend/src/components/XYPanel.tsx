@@ -6,6 +6,7 @@ import type { ViewSync } from '../plot/sync'
 import type { LayoutAction, Panel } from '../state/layout'
 import type { XView } from '../viewer/xview'
 import { addReference, changePct, useReferences } from '../state/references'
+import { axisEnds, ggStats, lateralAxis, type GGCompare } from '../analysis/ggStats'
 import { CompareControls } from './CompareControls'
 import { ChannelSelect, PanelFrame } from './PanelFrame'
 
@@ -20,6 +21,7 @@ interface Props {
 }
 
 const MAX_POINTS = 40_000
+const GG_TILES = ['Envelope', 'Equal-area r', 'Max lateral']
 
 const isAccel = (c: Channel) => /^acc(el)?[ _]?[xyz]$/i.test(c.name) || c.unit.toLowerCase() === 'g'
 
@@ -33,7 +35,8 @@ export const XYPanel = memo(function XYPanel({
   dispatch,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
-  const ggRef = useRef<HTMLParagraphElement>(null)
+  const ggRef = useRef<HTMLDivElement>(null)
+  const tileRefs = useRef<(HTMLSpanElement | null)[]>([])
   const showEnvelope = panel.envelope ?? true
   const [xId = '', yId = ''] = panel.channelIds
   const xc = session.byId.get(xId)
@@ -111,7 +114,10 @@ export const XYPanel = memo(function XYPanel({
       if (equal) {
         ctx.strokeStyle = '#3f3f46'
         ctx.setLineDash([3, 3])
-        for (const g of [0.5, 1, 1.5, 2]) {
+        ctx.font = '10px Inter, system-ui, sans-serif'
+        ctx.fillStyle = '#71717a'
+        ctx.textBaseline = 'bottom'
+        for (const g of [0.5, 1, 1.5, 2, 2.5]) {
           ctx.beginPath()
           ctx.ellipse(
             px(0),
@@ -123,14 +129,47 @@ export const XYPanel = memo(function XYPanel({
             2 * Math.PI,
           )
           ctx.stroke()
+          // Label each ring where it crosses the up-left diagonal, clear of
+          // the stat tiles (top right) and the key (bottom right).
+          ctx.textAlign = 'right'
+          ctx.fillText(`${g.toFixed(1)} g`, px(-g * Math.SQRT1_2) - 2, py(g * Math.SQRT1_2) - 1)
+          ctx.textAlign = 'left'
         }
         ctx.setLineDash([])
+        // Which way is which, from names like "Long G (+accel −brake)".
+        const ends = (c: Channel) => axisEnds(channelTitle(c)) ?? axisEnds(c.name)
+        const xe = ends(xc)
+        const ye = ends(yc)
+        ctx.fillStyle = '#a1a1aa'
+        if (xe) {
+          ctx.textBaseline = 'bottom'
+          ctx.textAlign = 'right'
+          ctx.fillText(xe[0], f.left + f.width - 4, py(0) - 3)
+          ctx.textAlign = 'left'
+          ctx.fillText(xe[1], f.left + 4, py(0) - 3)
+        }
+        if (ye) {
+          // Left of the axis: the stat tiles sit in the top-right corner.
+          ctx.textAlign = 'right'
+          ctx.textBaseline = 'top'
+          ctx.fillText(ye[0], px(0) - 4, f.top + 4)
+          ctx.textBaseline = 'bottom'
+          ctx.fillText(ye[1], px(0) - 4, f.top + f.height - 4)
+        }
+        ctx.textAlign = 'left'
       }
       const stride = Math.max(1, Math.ceil(count / MAX_POINTS))
       const one = sets.length === 1
+      // Overlaid laps: slot 0 is the ref lap, drawn grey and dashed under the others.
+      const overlaid = view.mode === 'distance' && !one
+      const isRef = (slot: number) => overlaid && slot === 0
       sets.forEach((s) => {
-        ctx.fillStyle = one ? yc.color : SLOT_COLORS[s.slot % SLOT_COLORS.length]
-        ctx.globalAlpha = one ? 0.35 : 0.5
+        ctx.fillStyle = isRef(s.slot)
+          ? '#9a9aa1'
+          : one
+            ? yc.color
+            : SLOT_COLORS[s.slot % SLOT_COLORS.length]
+        ctx.globalAlpha = isRef(s.slot) ? 0.3 : one ? 0.35 : 0.5
         for (let i = s.start; i <= s.end; i += stride) {
           const x = xc.data[i]
           const y = yc.data[i]
@@ -153,12 +192,31 @@ export const XYPanel = memo(function XYPanel({
         ctx.stroke()
         ctx.setLineDash([])
       }
+      let mainEnv: GGEnvelope | null = null
+      let refEnv: GGCompare | null = null
       if (equal && showEnvelope) {
         latest.current = null
         sets.forEach((s) => {
           const g = envelopeFor(s)
           if (!g) return
+          if (isRef(s.slot)) {
+            refEnv = { name: view.slots[0]?.label ?? 'ref', ...g }
+            ctx.strokeStyle = '#e4e4e7'
+            ctx.globalAlpha = 0.7
+            ctx.lineWidth = 1
+            ctx.setLineDash([4, 3])
+            ctx.beginPath()
+            g.points.forEach(([x, y], k) =>
+              k ? ctx.lineTo(px(x), py(y)) : ctx.moveTo(px(x), py(y)),
+            )
+            ctx.closePath()
+            ctx.stroke()
+            ctx.setLineDash([])
+            ctx.globalAlpha = 1
+            return
+          }
           latest.current ??= g
+          mainEnv ??= g
           const color = one ? '#fafafa' : SLOT_COLORS[s.slot % SLOT_COLORS.length]
           ctx.strokeStyle = color
           ctx.lineWidth = 1.5
@@ -166,7 +224,7 @@ export const XYPanel = memo(function XYPanel({
           g.points.forEach(([x, y], k) => (k ? ctx.lineTo(px(x), py(y)) : ctx.moveTo(px(x), py(y))))
           ctx.closePath()
           ctx.stroke()
-          ctx.strokeStyle = one ? '#f472b6' : color
+          ctx.strokeStyle = one || overlaid ? '#f472b6' : color
           ctx.setLineDash([6, 4])
           ctx.beginPath()
           ctx.ellipse(
@@ -194,11 +252,28 @@ export const XYPanel = memo(function XYPanel({
         })
       }
       ctx.restore()
-      if (ggRef.current) {
-        ggRef.current.textContent = summary.join('   ')
-        ggRef.current.title = summary.length
-          ? `Envelope: the ${Math.round(GG_PERCENTILE * 100)}th-percentile grip in each of ${GG_BINS} directions, so noise spikes don't inflate it. The circle has the same area.`
-          : ''
+      // The stat tiles: this lap against the ref lap when overlaid, else
+      // against the saved G-G picked in Compare.
+      const tiles = ggRef.current
+      if (tiles) {
+        const g = mainEnv as GGEnvelope | null
+        tiles.hidden = !g
+        if (g) {
+          const saved: GGCompare | null = compare?.kind === 'gg' ? compare : null
+          const against = (refEnv as GGCompare | null) ?? saved
+          const stats = ggStats(g, against, lateralAxis(xc.name, yc.name), xc.unit || 'g')
+          stats.forEach((st, k) => {
+            const [value, delta] = [tileRefs.current[k * 2], tileRefs.current[k * 2 + 1]]
+            if (value) value.textContent = st.value
+            if (delta) {
+              delta.textContent = st.delta
+              delta.className = `ml-1 text-[11px] font-normal ${st.more == null ? '' : st.more ? 'text-sky-300' : 'text-amber-300'}`
+            }
+          })
+          tiles.title =
+            `${against ? `Against ${against.name}. ` : ''}Envelope: the ${Math.round(GG_PERCENTILE * 100)}th-percentile grip in each of ${GG_BINS} directions, so noise spikes don't inflate it. The circle has the same area.\n` +
+            summary.join('\n')
+        }
       }
     })
 
@@ -360,10 +435,21 @@ export const XYPanel = memo(function XYPanel({
             </span>
           )}
 
-          <p
+          <div
             ref={ggRef}
-            className="pointer-events-auto absolute top-2.5 left-14 max-w-[calc(100%-5rem)] text-[11px] leading-tight text-zinc-300 tabular-nums"
-          />
+            hidden
+            className="pointer-events-auto absolute top-2 right-2 grid grid-cols-3 gap-3 rounded bg-zinc-950/85 px-2 py-1 tabular-nums"
+          >
+            {GG_TILES.map((label, k) => (
+              <span key={label} className="flex flex-col leading-tight">
+                <span className="text-[11px] text-zinc-500">{label}</span>
+                <span className="text-[13px] font-medium text-zinc-100">
+                  <span ref={(el) => void (tileRefs.current[k * 2] = el)} />
+                  <span ref={(el) => void (tileRefs.current[k * 2 + 1] = el)} />
+                </span>
+              </span>
+            ))}
+          </div>
         </>
       ) : (
         <p className="absolute inset-0 grid place-items-center px-4 text-center text-sm text-zinc-600">

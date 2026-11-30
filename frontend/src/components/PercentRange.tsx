@@ -18,6 +18,8 @@ export interface PercentProps {
   channels: PercentChannel[]
   ends: PercentEnds
   onEnds: (ends: PercentEnds) => void
+  /** The first of the two ends was set, so the graph is wanted for the other. */
+  onFirstEnd?: (message: string) => void
   onGenerate: (id: string, min: number, max: number) => void
 }
 
@@ -33,6 +35,7 @@ export function PercentRange({
   channels,
   ends,
   onEnds,
+  onFirstEnd,
   onGenerate,
   styles,
 }: PercentProps & { styles: Styles }) {
@@ -50,7 +53,14 @@ export function PercentRange({
         type="button"
         className={styles.action}
         disabled={value === undefined}
-        onClick={() => onEnds({ ...own, [end]: value })}
+        onClick={() => {
+          const next = { ...own, [end]: value }
+          onEnds(next)
+          if (value === undefined || (next.min !== undefined && next.max !== undefined)) return
+          onFirstEnd?.(
+            `${end === 'min' ? 'Min' : 'Max'} set to ${show(value)}. Now right-click where ${channel.title} is at its ${end === 'min' ? 'highest' : 'lowest'}.`,
+          )
+        }}
       >
         Set {end}
         {picked !== undefined && `: ${show(picked)}`}

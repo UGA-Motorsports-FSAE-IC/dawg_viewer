@@ -17,6 +17,7 @@ import { SpectrumPanel } from '../components/SpectrumPanel'
 import { RangeBar } from '../components/RangeBar'
 import { useShortcuts } from '../components/shortcuts'
 import { StatusBar } from '../components/StatusBar'
+import { SectorsPanel } from '../components/SectorsPanel'
 import { TrackMapPanel } from '../components/TrackMapPanel'
 import { UndoToast } from '../components/UndoToast'
 import { useUndoClose } from '../components/useUndoClose'
@@ -471,7 +472,11 @@ function LoadedLog({
                 case 'histogram':
                   return <HistogramPanel key={key} {...common} />
                 case 'map':
-                  return <TrackMapPanel key={key} {...common} gps={gps} />
+                  return <TrackMapPanel key={key} {...common} gps={gps} laps={laps} />
+                case 'sectors':
+                  return (
+                    <SectorsPanel key={key} {...common} gps={gps} laps={laps} distance={distance} />
+                  )
                 case 'spectrum':
                   return <SpectrumPanel key={key} {...common} onFilter={setFiltering} />
                 case 'launch':
@@ -535,6 +540,11 @@ function LoadedLog({
                 }),
                 ends: percentEnds,
                 onEnds: setPercentEnds,
+                // The menu would cover the spot for the other end.
+                onFirstEnd: (message) => {
+                  setMenu(null)
+                  setNotice(message)
+                },
                 onGenerate: (id, min, max) => generatePercent(menuPanel, id, min, max),
               }}
               onClose={() => setMenu(null)}

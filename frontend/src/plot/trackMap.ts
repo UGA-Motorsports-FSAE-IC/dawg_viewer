@@ -6,7 +6,8 @@ import { wheelStep } from './wheelStep'
 const RAD = Math.PI / 180
 const EARTH_R = 6371008.8
 const BUCKETS = 24
-const PAD = 16
+const PAD = 28
+const LIVE_TRAIL = '#f2545b'
 
 export interface TrackData {
   lat: ArrayLike<number>
@@ -26,8 +27,15 @@ export interface TrackMapOptions {
   color?(): { data: ArrayLike<number>; lo: number; hi: number } | null
   cursor(): { i: number; slot: number }[]
   beacon(): Beacon | null
-  onPick?(lat: number, lon: number): void
+  /** Called with the fix nearest the click and the map's metres per pixel there. */
+  onPick?(lat: number, lon: number, metresPerPixel: number): void
   pickActive?(): boolean
+  /** Text shown while picking; defaults to asking for the start/finish line. */
+  pickHint?(): string
+  /** Sector split points, drawn as ticks across the track labelled with the sector they start. */
+  sectors?(): readonly Beacon[]
+  /** 'live': the track as a wide band, the trail in red, and a large car dot. */
+  look?: 'viewer' | 'live'
   background?(): TileSource | null
   showTrace?(): boolean
   follow?: boolean
@@ -116,6 +124,71 @@ export function mountTrackMap(host: HTMLElement, opts: TrackMapOptions) {
       }
     }
 
+    // The fix nearest a point, searched coarsely then refined, and the
+    // direction across the track there in pixels.
+    const across = (p: Beacon): { x: number; y: number; nx: number; ny: number } | null => {
+      const coarse = Math.max(1, Math.floor(t.n / 4000))
+      let best = -1
+      let bestD = Infinity
+      const near = (from: number, to: number, step: number) => {
+        for (let i = Math.max(0, from); i <= to && i < t.n; i += step) {
+          if (!validFix(t.lat[i], t.lon[i])) continue
+          const d = (t.lat[i] - p.lat) ** 2 + ((t.lon[i] - p.lon) * Math.cos(p.lat * RAD)) ** 2
+          if (d < bestD) {
+            bestD = d
+            best = i
+          }
+        }
+      }
+      near(0, t.n - 1, coarse)
+      if (best < 0) return null
+      near(best - coarse, best + coarse, 1)
+      const [x, y] = toPx(...project(p.lat, p.lon))
+      let a = best
+      let b = best
+      for (let k = 1; k < 40; k++) {
+        if (a > 0) a--
+        if (b < t.n - 1) b++
+        const [ax, ay] = toPx(...project(t.lat[a], t.lon[a]))
+        const [bx, by] = toPx(...project(t.lat[b], t.lon[b]))
+        const len = Math.hypot(bx - ax, by - ay)
+        if (len >= 12 || (a === 0 && b === t.n - 1)) {
+          if (len === 0) return { x, y, nx: 0, ny: -1 }
+          return { x, y, nx: -(by - ay) / len, ny: (bx - ax) / len }
+        }
+      }
+      return { x, y, nx: 0, ny: -1 }
+    }
+    // A bar across the track with a label beside it, kept inside the map.
+    const crossBar = (p: Beacon, label: string, color: string, half: number, width: number) => {
+      const a = across(p)
+      if (!a) return
+      ctx.beginPath()
+      ctx.moveTo(a.x - a.nx * half, a.y - a.ny * half)
+      ctx.lineTo(a.x + a.nx * half, a.y + a.ny * half)
+      ctx.lineCap = 'butt'
+      ctx.strokeStyle = '#09090b'
+      ctx.lineWidth = width + 3
+      ctx.stroke()
+      ctx.strokeStyle = color
+      ctx.lineWidth = width
+      ctx.stroke()
+      ctx.lineCap = 'round'
+      ctx.font = FONT
+      ctx.textBaseline = 'middle'
+      ctx.textAlign = 'center'
+      const tw = ctx.measureText(label).width
+      const lx = Math.min(w - 4 - tw / 2, Math.max(4 + tw / 2, a.x + a.nx * (half + 12)))
+      const ly = Math.min(h - 8, Math.max(8, a.y + a.ny * (half + 12)))
+      ctx.lineWidth = 3
+      ctx.strokeStyle = '#09090b'
+      ctx.strokeText(label, lx, ly)
+      ctx.fillStyle = color
+      ctx.fillText(label, lx, ly)
+      ctx.textAlign = 'left'
+    }
+    const live = opts.look === 'live'
+
     const bg = opts.background?.() ?? null
     if (bg) {
       drawTiles(
@@ -146,14 +219,21 @@ export function mountTrackMap(host: HTMLElement, opts: TrackMapOptions) {
         whole = { path, from }
       }
       const all = whole.path
-      if (bg) {
-        ctx.strokeStyle = 'rgba(9, 9, 11, 0.55)'
-        ctx.lineWidth = 4
+      if (live) {
+        // The track itself: a wide band the trail and car sit on.
+        ctx.strokeStyle = bg ? 'rgba(24, 28, 26, 0.75)' : '#252b27'
+        ctx.lineWidth = 16
+        ctx.stroke(all)
+      } else {
+        if (bg) {
+          ctx.strokeStyle = 'rgba(9, 9, 11, 0.55)'
+          ctx.lineWidth = 4
+          ctx.stroke(all)
+        }
+        ctx.strokeStyle = bg ? '#d4d4d8' : MUTED
+        ctx.lineWidth = 2
         ctx.stroke(all)
       }
-      ctx.strokeStyle = bg ? '#d4d4d8' : MUTED
-      ctx.lineWidth = 2
-      ctx.stroke(all)
     }
 
     const color = opts.color?.() ?? null
@@ -175,34 +255,15 @@ export function mountTrackMap(host: HTMLElement, opts: TrackMapOptions) {
       } else {
         const p = new Path2D()
         trace(seg.start, Math.min(seg.end, t.n - 1), () => p)
-        ctx.lineWidth = 3
-        ctx.strokeStyle = SLOT_COLORS[seg.slot % SLOT_COLORS.length]
+        ctx.lineWidth = live ? 4 : 3
+        ctx.strokeStyle = live ? LIVE_TRAIL : SLOT_COLORS[seg.slot % SLOT_COLORS.length]
         ctx.stroke(p)
       }
     }
 
+    opts.sectors?.().forEach((p, k) => crossBar(p, `S${k + 2}`, '#a1a1aa', live ? 13 : 10, 2))
     const b = opts.beacon()
-    if (b) {
-      const [px, py] = toPx(...project(b.lat, b.lon))
-      ctx.fillStyle = '#fafafa'
-      ctx.strokeStyle = '#09090b'
-      ctx.lineWidth = 1
-      for (let r = 0; r < 2; r++)
-        for (let q = 0; q < 3; q++) {
-          ctx.fillStyle = (r + q) % 2 ? '#09090b' : '#fafafa'
-          ctx.fillRect(px + q * 4, py - 12 + r * 4, 4, 4)
-        }
-      ctx.strokeRect(px + 0.5, py - 12.5, 12, 8)
-      ctx.beginPath()
-      ctx.moveTo(px + 0.5, py - 12)
-      ctx.lineTo(px + 0.5, py + 2)
-      ctx.strokeStyle = '#fafafa'
-      ctx.stroke()
-      ctx.font = FONT
-      ctx.fillStyle = '#d4d4d8'
-      ctx.textBaseline = 'middle'
-      ctx.fillText('S/F', px + 15, py - 8)
-    }
+    if (b) crossBar(b, 'S/F', '#fafafa', live ? 14 : 11, 3)
     if (bg) drawAttribution(ctx, w, h, bg.attribution)
   })
   redrawBase = () => c.redraw()
@@ -213,11 +274,12 @@ export function mountTrackMap(host: HTMLElement, opts: TrackMapOptions) {
     for (const { i, slot } of opts.cursor()) {
       if (i < 0 || i >= t.n || !validFix(t.lat[i], t.lon[i])) continue
       const [px, py] = toPx(...project(t.lat[i], t.lon[i]))
+      const live = opts.look === 'live'
       ctx.beginPath()
-      ctx.arc(px, py, 5, 0, 2 * Math.PI)
+      ctx.arc(px, py, live ? 8 : 5, 0, 2 * Math.PI)
       ctx.fillStyle = highlightCount > 1 ? SLOT_COLORS[slot % SLOT_COLORS.length] : '#fafafa'
       ctx.fill()
-      ctx.lineWidth = 2
+      ctx.lineWidth = live ? 3 : 2
       ctx.strokeStyle = '#09090b'
       ctx.stroke()
     }
@@ -226,7 +288,7 @@ export function mountTrackMap(host: HTMLElement, opts: TrackMapOptions) {
       ctx.font = FONT
       ctx.fillStyle = '#facc15'
       ctx.textBaseline = 'top'
-      ctx.fillText('Click the start/finish line on the track', 8, 8)
+      ctx.fillText(opts.pickHint?.() ?? 'Click the start/finish line on the track', 8, 8)
     }
   })
 
@@ -292,8 +354,8 @@ export function mountTrackMap(host: HTMLElement, opts: TrackMapOptions) {
         best = i
       }
     }
-    if (best >= 0) opts.onPick(t.lat[best], t.lon[best])
-    else opts.onPick(...toLatLon(mx, my))
+    if (best >= 0) opts.onPick(t.lat[best], t.lon[best], 1 / scale)
+    else opts.onPick(...toLatLon(mx, my), 1 / scale)
   }
   const onDouble = () => {
     userMoved = false

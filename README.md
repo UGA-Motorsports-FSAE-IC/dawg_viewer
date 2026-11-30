@@ -10,7 +10,7 @@ Choose **Test mode** from the top bar to explore with simulated live data and a 
 
 ### Follow live data
 
-The Live tab displays incoming channels and pinned values. Choose channels from the list to add them to a plot. Scroll over a plot to zoom, use Shift+scroll to pan, or drag over a range to zoom in. Select **Resume live** to return to the newest data. Use **Track map** to see the vehicle's position and lap timing.
+The Live tab displays incoming channels and their newest values. Choose channels from the list to add them to a plot. Scroll over a plot to zoom, use Shift+scroll to pan, or drag over a range to zoom in. Select **Resume live** to return to the newest data. Use **Track map** to see the vehicle's position and lap timing.
 
 ### Open and explore a recording
 

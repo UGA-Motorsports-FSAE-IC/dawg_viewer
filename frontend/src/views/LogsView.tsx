@@ -283,7 +283,7 @@ export function LogsView({ onOpen, opening = false }: Props) {
                     >
                       {l.name}
                     </td>
-                    <td className="pr-3 whitespace-nowrap text-zinc-400 tabular-nums @max-[40rem]:hidden">
+                    <td className="pr-3 whitespace-nowrap text-zinc-400 tabular-nums @max-[36rem]:hidden">
                       {formatWhen(l.modified)}
                     </td>
                     <td className="pr-3 whitespace-nowrap text-zinc-500">

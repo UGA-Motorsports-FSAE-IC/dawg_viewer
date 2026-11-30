@@ -8,8 +8,10 @@ import type { PercentEnds } from './PercentRange'
 function Harness({ onGenerate }: { onGenerate: (id: string, min: number, max: number) => void }) {
   const [ends, setEnds] = useState<PercentEnds>({ id: '' })
   const [click, setClick] = useState<number | null>(null)
+  const [note, setNote] = useState('')
   return (
     <>
+      <p>{note}</p>
       <button onClick={() => setClick(612)}>click low</button>
       <button onClick={() => setClick(3480)}>click high</button>
       {click !== null && (
@@ -29,6 +31,10 @@ function Harness({ onGenerate }: { onGenerate: (id: string, min: number, max: nu
             ],
             ends,
             onEnds: setEnds,
+            onFirstEnd: (message) => {
+              setClick(null)
+              setNote(message)
+            },
             onGenerate,
           }}
         />
@@ -43,8 +49,8 @@ it('takes min and max from two right-clicks, then generates', () => {
   fireEvent.click(screen.getByText('click low'))
   expect(screen.getByRole('button', { name: /Generate/ })).toBeDisabled()
   fireEvent.click(screen.getByRole('button', { name: /Set min/ }))
-  fireEvent.pointerDown(document.body)
   expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  expect(screen.getByText(/Min set to 612 raw.*Throttle is at its highest/)).toBeInTheDocument()
   fireEvent.click(screen.getByText('click high'))
   fireEvent.click(screen.getByRole('button', { name: /Set max/ }))
   fireEvent.click(screen.getByRole('button', { name: /Generate/ }))
@@ -55,6 +61,7 @@ it('forgets the ends when another channel is chosen, and needs a value to set on
   render(<Harness onGenerate={vi.fn()} />)
   fireEvent.click(screen.getByText('click low'))
   fireEvent.click(screen.getByRole('button', { name: /Set min/ }))
+  fireEvent.click(screen.getByText('click low'))
   fireEvent.change(screen.getByRole('combobox', { name: 'Range channel' }), {
     target: { value: 'FBPS' },
   })
@@ -66,6 +73,7 @@ it('will not generate from two equal ends', () => {
   render(<Harness onGenerate={vi.fn()} />)
   fireEvent.click(screen.getByText('click low'))
   fireEvent.click(screen.getByRole('button', { name: /Set min/ }))
+  fireEvent.click(screen.getByText('click low'))
   fireEvent.click(screen.getByRole('button', { name: /Set max/ }))
   expect(screen.getByRole('button', { name: /Generate/ })).toBeDisabled()
 })

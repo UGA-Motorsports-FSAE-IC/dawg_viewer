@@ -88,7 +88,8 @@ export function LiveGraphStack({
               className={
                 mode === 'bento'
                   ? `flex min-h-0 min-w-0 flex-col bg-zinc-950 ${source === id && preview ? 'pointer-events-none opacity-60 ring-2 ring-red-400 ring-inset' : ''}`
-                  : 'flex min-h-[17rem] min-w-0 flex-1 flex-col'
+                  : // A panel dragged to a set height keeps it; the rest share the space.
+                    'flex min-h-[17rem] min-w-0 flex-1 flex-col has-[[data-fixed-height]]:min-h-0 has-[[data-fixed-height]]:flex-none'
               }
               style={
                 mode === 'bento'

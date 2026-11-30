@@ -25,7 +25,6 @@ import { lapMarkers, useLiveLaps } from '../live/laps'
 import { liveReadings } from '../live/readings'
 import { LiveMap } from '../live/LiveMap'
 import { LivePlotPanel } from '../live/LivePlotPanel'
-import { TopStrip } from '../live/TopStrip'
 import { StatusHeader } from '../live/StatusHeader'
 import { liveSync, resumeFollow, showWindow, useFollow } from '../live/follow'
 import { layoutReducer, makeLayout } from '../state/layout'
@@ -166,7 +165,6 @@ export function LiveView({
           readings={readings}
         />
         <div className="flex min-w-0 flex-1 flex-col">
-          <TopStrip metas={metas} />
           <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-2 border-b border-zinc-800 px-3 py-1.5">
             {WINDOWS.map(([s, label]) => (
               <button
@@ -204,7 +202,11 @@ export function LiveView({
           </div>
           <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
             <LiveGraphStack
-              ids={layoutMode === 'bento' ? orderedIds : layout.panels.map((p) => `plot:${p.id}`)}
+              ids={
+                layoutMode === 'bento'
+                  ? orderedIds
+                  : [...layout.panels.map((p) => `plot:${p.id}`), ...(showMap ? ['track-map'] : [])]
+              }
               sizes={sizes}
               slots={slots}
               mode={layoutMode}
@@ -240,7 +242,6 @@ export function LiveView({
                 )
               }
             />
-            {showMap && layoutMode === 'default' && <LiveMap onClose={() => setShowMap(false)} />}
           </div>
           <RangeBar
             sync={liveSync}

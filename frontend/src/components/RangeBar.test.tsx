@@ -134,3 +134,34 @@ describe('placeMarks', () => {
     expect(gone.classList.contains('hidden')).toBe(true)
   })
 })
+
+describe('RangeBar wheel', () => {
+  function setup() {
+    const sync = createViewSync('test')
+    sync.setRange({ min: 40, max: 60 })
+    const view = render(<RangeBar sync={sync} bounds={() => [0, 100]} />)
+    const track = view.getByRole('scrollbar')
+    return { sync, track }
+  }
+
+  it('slides a tenth of the view per mouse notch, either way', () => {
+    const { sync, track } = setup()
+    fireEvent.wheel(track, { deltaY: 100 })
+    expect(sync.range()).toEqual({ min: 42, max: 62 })
+    fireEvent.wheel(track, { deltaX: -100 })
+    expect(sync.range()).toEqual({ min: 40, max: 60 })
+  })
+
+  it('slides by scroll distance, so small touchpad events add up to the same', () => {
+    const { sync, track } = setup()
+    for (let i = 0; i < 25; i++) fireEvent.wheel(track, { deltaX: 4, deltaY: 1 })
+    expect(sync.range()!.min).toBeCloseTo(42)
+    expect(sync.range()!.max).toBeCloseTo(62)
+  })
+
+  it('stays inside the data', () => {
+    const { sync, track } = setup()
+    for (let i = 0; i < 60; i++) fireEvent.wheel(track, { deltaY: -100 })
+    expect(sync.range()).toEqual({ min: 0, max: 20 })
+  })
+})

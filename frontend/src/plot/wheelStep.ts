@@ -7,6 +7,16 @@ const LINES_PER_NOTCH = 3
 // the view scale by the same amount the fingers spread.
 const PINCH_GAIN = -NOTCH_PX / (100 * Math.log(ZOOM_STEP))
 
+function notches(e: WheelEvent, delta: number): number {
+  const unit =
+    e.deltaMode === WheelEvent.DOM_DELTA_LINE
+      ? NOTCH_PX / LINES_PER_NOTCH
+      : e.deltaMode === WheelEvent.DOM_DELTA_PAGE
+        ? NOTCH_PX
+        : 1
+  return Math.max(-1, Math.min(1, (delta * unit) / NOTCH_PX))
+}
+
 export type WheelStep = { kind: 'zoom'; factor: number } | { kind: 'pan'; fraction: number }
 
 /**
@@ -16,18 +26,16 @@ export type WheelStep = { kind: 'zoom'; factor: number } | { kind: 'pan'; fracti
  * is at most one notch.
  */
 export function wheelStep(e: WheelEvent): WheelStep | null {
-  const unit =
-    e.deltaMode === WheelEvent.DOM_DELTA_LINE
-      ? NOTCH_PX / LINES_PER_NOTCH
-      : e.deltaMode === WheelEvent.DOM_DELTA_PAGE
-        ? NOTCH_PX
-        : 1
-  const notches = (delta: number) => Math.max(-1, Math.min(1, (delta * unit) / NOTCH_PX))
   if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-    const fraction = notches(e.deltaX || e.deltaY) * PAN_STEP
+    const fraction = notches(e, e.deltaX || e.deltaY) * PAN_STEP
     return fraction ? { kind: 'pan', fraction } : null
   }
   if (!e.deltaY) return null
-  const n = notches(e.deltaY * (e.ctrlKey ? PINCH_GAIN : 1))
+  const n = notches(e, e.deltaY * (e.ctrlKey ? PINCH_GAIN : 1))
   return { kind: 'zoom', factor: ZOOM_STEP ** -n }
+}
+
+/** The share of its span a view moves by where scrolling either way only pans. */
+export function wheelPan(e: WheelEvent): number {
+  return notches(e, Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * PAN_STEP
 }

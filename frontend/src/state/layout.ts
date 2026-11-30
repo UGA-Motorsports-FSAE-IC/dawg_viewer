@@ -86,6 +86,7 @@ function pickChannel(p: Panel, id: string): string[] {
       return ids[0] === id ? [] : [id]
     case 'launch':
     case 'aero':
+    case 'sectors':
       return ids
   }
 }

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { Range, ViewSync } from '../plot/sync'
+import { wheelPan } from '../plot/wheelStep'
 import { barSegments, placeMarks, type BarMarker } from './barSegments'
 
 interface Props {
@@ -111,7 +112,7 @@ export function RangeBar({ sync, bounds, subscribe, markers, minSpan = 0 }: Prop
       if (!r) return
       e.preventDefault()
       const span = r.max - r.min
-      const d = Math.sign(e.deltaY || e.deltaX) * span * 0.1
+      const d = wheelPan(e) * span
       sync.setRange(clampRange(r.min + d, r.max + d))
     }
     const onKey = (e: KeyboardEvent) => {

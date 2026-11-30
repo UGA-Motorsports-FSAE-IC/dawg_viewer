@@ -191,7 +191,11 @@ export function defaultWorkbook(channelNames: Set<string>, hasGps: boolean): Wor
   const nonEmpty = (panels: Omit<Panel, 'id'>[]) =>
     panels.filter(
       (p) =>
-        p.kind === 'map' || p.kind === 'launch' || p.kind === 'aero' || p.channelIds.length > 0,
+        p.kind === 'map' ||
+        p.kind === 'sectors' ||
+        p.kind === 'launch' ||
+        p.kind === 'aero' ||
+        p.channelIds.length > 0,
     )
 
   const vibration = () => {
@@ -218,6 +222,7 @@ export function defaultWorkbook(channelNames: Set<string>, hasGps: boolean): Wor
           : has('AccelX') && has('AccelY')
             ? [other('xy', ['AccelY', 'AccelX'])]
             : []),
+        ...(hasGps ? [other('sectors', [])] : []),
       ]),
     },
     {

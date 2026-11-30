@@ -90,8 +90,6 @@ export function setLiveShown(shown: boolean) {
   queueFrame()
 }
 
-export const isLiveShown = () => liveShown
-
 export function onLiveFrame(fn: () => void) {
   frameListeners.add(fn)
   return () => {

@@ -86,9 +86,46 @@ describe('createLapTimer', () => {
 
 describe('lapMarkers', () => {
   it('labels each crossing as the lap it starts', () => {
-    expect(lapMarkers({ crossings: [5, 40], lastLap: 35, bestLap: 35 })).toEqual([
+    expect(lapMarkers({ crossings: [5, 40], lastLap: 35, bestLap: 35, splits: [] })).toEqual([
       { x: 5, label: 'L1' },
       { x: 40, label: 'L2' },
     ])
+  })
+})
+
+describe('createLapTimer sector splits', () => {
+  const SPLIT = { lat: BEACON.lat + 0.002, lon: BEACON.lon }
+  const AT_SPLIT = { PosLat: SPLIT.lat, PosLong: SPLIT.lon }
+  // At the beacon at `passes`, at the split at `splits`, away otherwise.
+  function lap(store: LiveStore, to: number, passes: number[], splits: number[]) {
+    const rows: Parameters<LiveStore['append']>[0][number][] = []
+    for (let t = 0; t <= to; t++)
+      rows.push({ t, v: passes.includes(t) ? AT : splits.includes(t) ? AT_SPLIT : AWAY })
+    store.append(rows)
+  }
+
+  it('records each pass of each split', () => {
+    const store = new LiveStore(10000)
+    const track = fakeTrack()
+    track.set({ ...track.get(), sectors: [SPLIT] })
+    const timer = createLapTimer(store, track)
+    lap(store, 100, [5, 45, 80], [20, 60, 95])
+    expect(timer.laps().splits).toEqual([
+      { t: 20, k: 0 },
+      { t: 60, k: 0 },
+      { t: 95, k: 0 },
+    ])
+    expect(timer.laps().crossings).toEqual([5, 45, 80])
+  })
+
+  it('times again when the splits change', () => {
+    const store = new LiveStore(10000)
+    const track = fakeTrack()
+    const timer = createLapTimer(store, track)
+    lap(store, 100, [5, 45, 80], [20, 60, 95])
+    expect(timer.laps().splits).toEqual([])
+    track.set({ ...track.get(), sectors: [SPLIT] })
+    expect(timer.laps().splits).toHaveLength(3)
+    expect(timer.laps().crossings).toEqual([5, 45, 80])
   })
 })

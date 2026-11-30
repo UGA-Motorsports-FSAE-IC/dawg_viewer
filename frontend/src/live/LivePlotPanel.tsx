@@ -14,6 +14,8 @@ import {
   type RawFn,
 } from '../data/rawView'
 import { useRawChannels } from '../state/rawChannels'
+import { ResizeEdge } from '../components/ResizeEdge'
+import { rowsHeight } from '../components/liveRows'
 import { colorFor, onLiveFrame, store, useInfo } from './connection'
 import { formatValue } from './format'
 
@@ -137,6 +139,8 @@ export const LivePlotPanel = memo(function LivePlotPanel({
     }
   }, [names, metas, sync, raws])
 
+  // Set by dragging the bottom edge; otherwise the plots share the height.
+  const height = bento ? undefined : rowsHeight(panel.rows)
   const spikeFree = !panel.fullY
   useEffect(() => {
     plotRef.current?.setSpikeFree(spikeFree)
@@ -148,9 +152,11 @@ export const LivePlotPanel = memo(function LivePlotPanel({
 
   return (
     <section
-      className={`flex min-w-0 flex-1 flex-col overflow-hidden border-l-2 bg-zinc-950 ${bento ? 'h-full min-h-0' : 'min-h-[17rem]'} ${
+      className={`relative flex min-w-0 flex-1 flex-col overflow-hidden border-l-2 bg-zinc-950 ${bento ? 'h-full min-h-0' : height ? '' : 'min-h-[17rem]'} ${
         active ? 'border-red-500' : 'border-transparent'
       }`}
+      style={height ? { height, flex: 'none' } : undefined}
+      data-fixed-height={height ? '' : undefined}
       onPointerDown={() => dispatch({ type: 'setActive', panelId: panel.id })}
       data-panel-id={panel.id}
     >
@@ -261,6 +267,13 @@ export const LivePlotPanel = memo(function LivePlotPanel({
           <div ref={hostRef} className="absolute inset-0" />
         )}
       </div>
+      {!bento && (
+        <ResizeEdge
+          label={`plot ${index + 1}`}
+          rows={panel.rows}
+          onRows={(rows) => dispatch({ type: 'setPanel', panelId: panel.id, patch: { rows } })}
+        />
+      )}
     </section>
   )
 })
