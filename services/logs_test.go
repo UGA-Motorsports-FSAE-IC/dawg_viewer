@@ -1,20 +1,92 @@
 package services
 
 import (
+	"context"
 	"encoding/binary"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
+
+func TestFolderReconciliation(t *testing.T) {
+	root := t.TempDir()
+	s := NewLogService(NewLiveService(root))
+	t.Cleanup(func() { _ = s.ServiceShutdown() })
+	path := filepath.Join(root, "logs", "run.csv")
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("timestamp_ms,RPM\n0,1000\n10,1100\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Minute)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	bad := filepath.Join(root, "logs", "bad.csv")
+	if err := os.WriteFile(bad, []byte("not,a,telemetry,log\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(bad, old, old); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		sessions, err := s.Sessions(false)
+		if err != nil || len(sessions) != 1 {
+			t.Fatalf("scan %d: %+v %v", i, sessions, err)
+		}
+	}
+	files, err := s.LibraryFiles()
+	if err != nil || len(files) != 2 || !strings.HasPrefix(files[1].Status, "error") {
+		t.Fatalf("source status: %+v %v", files, err)
+	}
+	if err := os.WriteFile(path, []byte("timestamp_ms,RPM\n0,2000\n10,2100\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, old.Add(time.Second), old.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := s.Sessions(false)
+	if err != nil || len(sessions) != 1 || sessions[0].Revision != 2 {
+		t.Fatalf("changed: %+v %v", sessions, err)
+	}
+	asset, err := s.library.Path(context.Background(), sessions[0].ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(asset); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := s.OpenSession(sessions[0].ID, 0)
+	if err != nil || opened.Rows != 2 {
+		t.Fatalf("open from database: %+v %v", opened, err)
+	}
+	if err = s.TrashSession(sessions[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	active, err := s.Sessions(false)
+	if err != nil || len(active) != 0 {
+		t.Fatalf("trash: %+v %v", active, err)
+	}
+	if _, _, err = s.library.Read(context.Background(), sessions[0].ID, 1); err == nil {
+		t.Fatal("trashed session readable")
+	}
+}
 
 func TestLoadServesColumnsOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "lap.csv")
 	os.WriteFile(path, []byte("timestamp_ms,RPM,TPS1\n1000,4000,10\n1010,4100,12\n1020,4200,15\n"), 0o644)
 
 	s := NewLogService(NewLiveService(t.TempDir()))
+	t.Cleanup(func() { _ = s.ServiceShutdown() })
 	v, err := s.Load(path)
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +124,9 @@ func TestLoadServesColumnsOnce(t *testing.T) {
 func TestLoadReportsUnreadableFiles(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "notes.csv")
 	os.WriteFile(path, []byte("just,some\ntext,here\n"), 0o644)
-	if _, err := NewLogService(NewLiveService(t.TempDir())).Load(path); err == nil {
+	s := NewLogService(NewLiveService(t.TempDir()))
+	t.Cleanup(func() { _ = s.ServiceShutdown() })
+	if _, err := s.Load(path); err == nil {
 		t.Fatal("expected an error")
 	}
 }

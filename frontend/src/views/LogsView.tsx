@@ -30,6 +30,7 @@ const KIND_LABEL: Record<string, string> = {
 }
 
 export function LogsView({ onOpen, opening = false }: Props) {
+  const [section, setSection] = useState<'library' | 'sources'>('library')
   const [folder, setFolder] = useState('')
   const [remote, setRemote] = useState<RemoteLog[] | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -124,219 +125,245 @@ export function LogsView({ onOpen, opening = false }: Props) {
 
   return (
     <div className="flex h-full flex-col">
-      <SessionLibrary onOpen={onOpen} opening={opening} />
-      <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800 px-3 py-1.5 text-xs">
-        <span className="text-zinc-500">Logs folder</span>
-        <span className="truncate text-zinc-300" title={folder}>
-          {folder}
-        </span>
-        <span className="ml-auto flex gap-2">
-          <button
-            type="button"
-            className={toolbarButton}
-            onClick={() => run('', LogService.OpenLogsFolder)}
-          >
-            Open folder
-          </button>
-          <button
-            type="button"
-            className={toolbarButton}
-            disabled={opening}
-            onClick={() =>
-              run('', async () => {
-                const path = await LogService.PickFile()
-                if (path) onOpen(path)
-              })
-            }
-          >
-            Open file…
-          </button>
-        </span>
-      </div>
+      <nav className="flex gap-2 border-b border-zinc-800 px-3 py-2 text-xs">
+        <button
+          type="button"
+          className={section === 'library' ? 'text-white' : 'text-zinc-400'}
+          onClick={() => setSection('library')}
+        >
+          Library
+        </button>
+        <button
+          type="button"
+          className={section === 'sources' ? 'text-white' : 'text-zinc-400'}
+          onClick={() => setSection('sources')}
+        >
+          Files & logger
+        </button>
+      </nav>
+      {section === 'library' ? (
+        <SessionLibrary onOpen={onOpen} opening={opening} />
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800 px-3 py-1.5 text-xs">
+            <span className="text-zinc-500">Logs folder</span>
+            <span className="truncate text-zinc-300" title={folder}>
+              {folder}
+            </span>
+            <span className="ml-auto flex gap-2">
+              <button
+                type="button"
+                className={toolbarButton}
+                onClick={() => run('', LogService.OpenLogsFolder)}
+              >
+                Open folder
+              </button>
+              <button
+                type="button"
+                className={toolbarButton}
+                disabled={opening}
+                onClick={() =>
+                  run('', async () => {
+                    const path = await LogService.PickFile()
+                    if (path) onOpen(path)
+                  })
+                }
+              >
+                Open file…
+              </button>
+            </span>
+          </div>
 
-      {(busy || opening || error) && (
-        <div className="border-b border-zinc-800 bg-zinc-900/60 px-3 py-1 text-xs">
-          {busy && <p className="text-sky-300">{progressText || busy}</p>}
-          {opening && !busy && <p className="text-sky-300">Opening log…</p>}
-          {error && <p className="text-red-300">{error}</p>}
-        </div>
-      )}
-
-      <div className="grid min-h-0 flex-1 grid-cols-2 gap-px bg-zinc-800">
-        <section className="flex min-h-0 flex-col bg-zinc-950">
-          <header className="flex flex-wrap items-center gap-2 border-b border-zinc-800 px-3 py-2">
-            <h2 className="mr-auto text-sm font-medium">On the logger</h2>
-            <button type="button" className={toolbarButton} disabled={!!busy} onClick={listRemote}>
-              {remote ? 'Refresh' : 'Connect'}
-            </button>
-            <button
-              type="button"
-              className={toolbarButton}
-              disabled={!!busy || selected.size === 0}
-              onClick={() => download([...selected])}
-            >
-              Download selected
-            </button>
-            <button
-              type="button"
-              className={toolbarButton}
-              disabled={!!busy || !remote?.length}
-              onClick={() => remote?.[0] && download([remote[0].name])}
-            >
-              Download latest
-            </button>
-            <button
-              type="button"
-              className={toolbarButton}
-              disabled={!!busy || !remote}
-              onClick={finish}
-            >
-              Done
-            </button>
-          </header>
-          {remote ? (
-            <p className="border-b border-zinc-800 px-3 py-1 text-xs text-amber-300">
-              The logger isn't recording while its file server is on. Press Done (or leave this tab)
-              to turn it off.
-            </p>
-          ) : (
-            <p className="px-3 py-2 text-xs text-zinc-500">
-              Connect turns on the logger's file server and lists its logs. The device chosen in the
-              Live tab is used.
-            </p>
+          {(busy || opening || error) && (
+            <div className="border-b border-zinc-800 bg-zinc-900/60 px-3 py-1 text-xs">
+              {busy && <p className="text-sky-300">{progressText || busy}</p>}
+              {opening && !busy && <p className="text-sky-300">Opening log…</p>}
+              {error && <p className="text-red-300">{error}</p>}
+            </div>
           )}
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <table className="w-full text-left text-xs">
-              <tbody>
-                {remote?.map((l) => (
-                  <tr
-                    key={l.name}
-                    className="cursor-pointer border-b border-zinc-900 hover:bg-zinc-900"
-                    onClick={() => toggle(l.name)}
-                  >
-                    <td className="w-8 px-3 py-1.5">
-                      <input type="checkbox" readOnly checked={selected.has(l.name)} />
-                    </td>
-                    <td className="w-12 text-zinc-400 tabular-nums">
-                      {l.number >= 0 ? `#${l.number}` : ''}
-                    </td>
-                    <td className="text-zinc-300" title={l.name}>
-                      {l.date ? `${l.date}${l.name.endsWith('.csv') ? ' (CSV)' : ''}` : l.name}
-                    </td>
-                    <td className="pr-3 text-right text-zinc-500">
-                      {l.downloaded ? 'downloaded' : ''}
-                    </td>
-                  </tr>
-                ))}
-                {remote?.length === 0 && (
-                  <tr>
-                    <td className="px-3 py-2 text-zinc-500">No logs on the logger</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
 
-        <section className="@container flex min-h-0 flex-col bg-zinc-950">
-          <header className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2">
-            <h2 className="mr-auto text-sm font-medium whitespace-nowrap">On this computer</h2>
-            {local.length > 0 && (
-              <input
-                aria-label="Filter logs"
-                data-filter
-                className="w-44 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs outline-none placeholder:text-zinc-500 focus:border-red-500"
-                placeholder="Filter logs  ( / )"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key !== 'Escape') return
-                  setQuery('')
-                  e.currentTarget.blur()
-                }}
-                autoComplete="off"
-                spellCheck={false}
-              />
-            )}
-            <button
-              type="button"
-              className={toolbarButton}
-              disabled={!!busy}
-              onClick={refreshLocal}
-            >
-              Refresh
-            </button>
-          </header>
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <table className="w-full text-left text-xs">
-              <tbody>
-                {shownLocal.map((l) => (
-                  <tr
-                    key={l.path}
-                    className="border-b border-zinc-900 hover:bg-zinc-900"
-                    title="Double-click to open"
-                    onDoubleClick={() => {
-                      if (!opening) onOpen(l.path)
-                    }}
-                  >
-                    <td
-                      className="w-full max-w-0 truncate px-3 py-1.5 text-zinc-300"
-                      title={[l.path, formatWhen(l.modified)].filter(Boolean).join(' · ')}
-                    >
-                      {l.name}
-                    </td>
-                    <td className="pr-3 whitespace-nowrap text-zinc-400 tabular-nums @max-[36rem]:hidden">
-                      {formatWhen(l.modified)}
-                    </td>
-                    <td className="pr-3 whitespace-nowrap text-zinc-500">
-                      {KIND_LABEL[l.kind] ?? l.kind}
-                    </td>
-                    <td className="text-right whitespace-nowrap text-zinc-500 tabular-nums">
-                      {formatSize(l.size)}
-                    </td>
-                    <td
-                      className="space-x-2 px-3 text-right whitespace-nowrap"
-                      onDoubleClick={(e) => e.stopPropagation()}
-                    >
-                      {l.kind === 'bin' && (
-                        <button
-                          type="button"
-                          className={toolbarButton}
-                          disabled={!!busy}
-                          onClick={() => convert(l.path)}
-                        >
-                          Convert
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className={toolbarButton}
-                        disabled={opening}
-                        onClick={() => onOpen(l.path)}
+          <div className="grid min-h-0 flex-1 grid-cols-2 gap-px bg-zinc-800">
+            <section className="flex min-h-0 flex-col bg-zinc-950">
+              <header className="flex flex-wrap items-center gap-2 border-b border-zinc-800 px-3 py-2">
+                <h2 className="mr-auto text-sm font-medium">On the logger</h2>
+                <button
+                  type="button"
+                  className={toolbarButton}
+                  disabled={!!busy}
+                  onClick={listRemote}
+                >
+                  {remote ? 'Refresh' : 'Connect'}
+                </button>
+                <button
+                  type="button"
+                  className={toolbarButton}
+                  disabled={!!busy || selected.size === 0}
+                  onClick={() => download([...selected])}
+                >
+                  Download selected
+                </button>
+                <button
+                  type="button"
+                  className={toolbarButton}
+                  disabled={!!busy || !remote?.length}
+                  onClick={() => remote?.[0] && download([remote[0].name])}
+                >
+                  Download latest
+                </button>
+                <button
+                  type="button"
+                  className={toolbarButton}
+                  disabled={!!busy || !remote}
+                  onClick={finish}
+                >
+                  Done
+                </button>
+              </header>
+              {remote ? (
+                <p className="border-b border-zinc-800 px-3 py-1 text-xs text-amber-300">
+                  The logger isn't recording while its file server is on. Press Done (or leave this
+                  tab) to turn it off.
+                </p>
+              ) : (
+                <p className="px-3 py-2 text-xs text-zinc-500">
+                  Connect turns on the logger's file server and lists its logs. The device chosen in
+                  the Live tab is used.
+                </p>
+              )}
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                <table className="w-full text-left text-xs">
+                  <tbody>
+                    {remote?.map((l) => (
+                      <tr
+                        key={l.name}
+                        className="cursor-pointer border-b border-zinc-900 hover:bg-zinc-900"
+                        onClick={() => toggle(l.name)}
                       >
-                        Open
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-                {local.length === 0 && (
-                  <tr>
-                    <td className="px-3 py-2 text-zinc-500">
-                      No logs here yet. Download one from the logger, or use Open file… for a log
-                      kept somewhere else.
-                    </td>
-                  </tr>
+                        <td className="w-8 px-3 py-1.5">
+                          <input type="checkbox" readOnly checked={selected.has(l.name)} />
+                        </td>
+                        <td className="w-12 text-zinc-400 tabular-nums">
+                          {l.number >= 0 ? `#${l.number}` : ''}
+                        </td>
+                        <td className="text-zinc-300" title={l.name}>
+                          {l.date ? `${l.date}${l.name.endsWith('.csv') ? ' (CSV)' : ''}` : l.name}
+                        </td>
+                        <td className="pr-3 text-right text-zinc-500">
+                          {l.downloaded ? 'downloaded' : ''}
+                        </td>
+                      </tr>
+                    ))}
+                    {remote?.length === 0 && (
+                      <tr>
+                        <td className="px-3 py-2 text-zinc-500">No logs on the logger</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section className="@container flex min-h-0 flex-col bg-zinc-950">
+              <header className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2">
+                <h2 className="mr-auto text-sm font-medium whitespace-nowrap">On this computer</h2>
+                {local.length > 0 && (
+                  <input
+                    aria-label="Filter logs"
+                    data-filter
+                    className="w-44 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs outline-none placeholder:text-zinc-500 focus:border-red-500"
+                    placeholder="Filter logs  ( / )"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Escape') return
+                      setQuery('')
+                      e.currentTarget.blur()
+                    }}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
                 )}
-                {local.length > 0 && shownLocal.length === 0 && (
-                  <tr>
-                    <td className="px-3 py-2 text-zinc-500">No logs match “{query.trim()}”.</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                <button
+                  type="button"
+                  className={toolbarButton}
+                  disabled={!!busy}
+                  onClick={refreshLocal}
+                >
+                  Refresh
+                </button>
+              </header>
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                <table className="w-full text-left text-xs">
+                  <tbody>
+                    {shownLocal.map((l) => (
+                      <tr
+                        key={l.path}
+                        className="border-b border-zinc-900 hover:bg-zinc-900"
+                        title="Double-click to open"
+                        onDoubleClick={() => {
+                          if (!opening) onOpen(l.path)
+                        }}
+                      >
+                        <td
+                          className="w-full max-w-0 truncate px-3 py-1.5 text-zinc-300"
+                          title={[l.path, formatWhen(l.modified)].filter(Boolean).join(' · ')}
+                        >
+                          {l.name}
+                        </td>
+                        <td className="pr-3 whitespace-nowrap text-zinc-400 tabular-nums @max-[36rem]:hidden">
+                          {formatWhen(l.modified)}
+                        </td>
+                        <td className="pr-3 whitespace-nowrap text-zinc-500">
+                          {KIND_LABEL[l.kind] ?? l.kind}
+                        </td>
+                        <td className="text-right whitespace-nowrap text-zinc-500 tabular-nums">
+                          {formatSize(l.size)}
+                        </td>
+                        <td
+                          className="space-x-2 px-3 text-right whitespace-nowrap"
+                          onDoubleClick={(e) => e.stopPropagation()}
+                        >
+                          {l.kind === 'bin' && (
+                            <button
+                              type="button"
+                              className={toolbarButton}
+                              disabled={!!busy}
+                              onClick={() => convert(l.path)}
+                            >
+                              Convert
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className={toolbarButton}
+                            disabled={opening}
+                            onClick={() => onOpen(l.path)}
+                          >
+                            Open
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {local.length === 0 && (
+                      <tr>
+                        <td className="px-3 py-2 text-zinc-500">
+                          No logs here yet. Download one from the logger, or use Open file… for a
+                          log kept somewhere else.
+                        </td>
+                      </tr>
+                    )}
+                    {local.length > 0 && shownLocal.length === 0 && (
+                      <tr>
+                        <td className="px-3 py-2 text-zinc-500">No logs match “{query.trim()}”.</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
           </div>
-        </section>
-      </div>
+        </>
+      )}
     </div>
   )
 }

@@ -17,3 +17,10 @@ export interface Session {
     "imported": number;
     "deleted": boolean;
 }
+
+export interface SourceFile {
+    "path": string;
+    "sessionId": string;
+    "size": number;
+    "status": string;
+}

@@ -51,6 +51,7 @@ describe('LogsView', () => {
     const onOpen = vi.fn()
     const user = userEvent.setup()
     render(<LogsView onOpen={onOpen} />)
+    await user.click(screen.getByRole('button', { name: 'Files & logger' }))
 
     expect(await screen.findByText('run.bin')).toBeInTheDocument()
     expect(screen.getByText('2 KB')).toBeInTheDocument()
@@ -64,6 +65,7 @@ describe('LogsView', () => {
     const onOpen = vi.fn()
     const user = userEvent.setup()
     render(<LogsView onOpen={onOpen} />)
+    await user.click(screen.getByRole('button', { name: 'Files & logger' }))
     await user.type(await screen.findByRole('textbox', { name: 'Filter logs' }), 'SKID')
     expect(screen.queryByText('run.bin')).not.toBeInTheDocument()
     await user.dblClick(screen.getByText('skidpad.csv'))
@@ -78,12 +80,14 @@ describe('LogsView', () => {
     const onOpen = vi.fn()
     render(<LogsView opening onOpen={onOpen} />)
     const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Files & logger' }))
     await user.dblClick(await screen.findByText('run.bin'))
     expect(onOpen).not.toHaveBeenCalled()
   })
 
   it('disables local open controls while another log is opening', async () => {
     render(<LogsView opening onOpen={vi.fn()} />)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Files & logger' }))
 
     expect(await screen.findByText('run.bin')).toBeInTheDocument()
     expect(screen.getByText('Opening log…')).toBeInTheDocument()
@@ -94,6 +98,7 @@ describe('LogsView', () => {
   it('connects, selects, and downloads a remote log', async () => {
     const user = userEvent.setup()
     render(<LogsView onOpen={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: 'Files & logger' }))
 
     await user.click(screen.getByRole('button', { name: /^Connect$/ }))
     expect(
@@ -113,6 +118,7 @@ describe('LogsView', () => {
     vi.mocked(LogService.RemoteLogs).mockRejectedValue(new Error('Logger unavailable'))
     const user = userEvent.setup()
     const view = render(<LogsView onOpen={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: 'Files & logger' }))
 
     await user.click(screen.getByRole('button', { name: /^Connect$/ }))
     expect(await screen.findByText('Logger unavailable')).toBeInTheDocument()

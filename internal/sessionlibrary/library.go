@@ -33,6 +33,13 @@ type Revision struct {
 	Created int64  `json:"created"`
 }
 
+type SourceFile struct {
+	Path      string `json:"path"`
+	SessionID string `json:"sessionId"`
+	Size      int64  `json:"size"`
+	Status    string `json:"status"`
+}
+
 type Library struct {
 	db  *sql.DB
 	dir string
@@ -57,7 +64,81 @@ func Open(dir string) (*Library, error) {
 		db.Close()
 		return nil, err
 	}
+	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS source_files (path TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), size INTEGER NOT NULL, modified INTEGER NOT NULL, asset_hash TEXT NOT NULL)`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS source_errors (path TEXT PRIMARY KEY, message TEXT NOT NULL)`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	var hasData bool
+	columns, err := db.Query(`PRAGMA table_info(assets)`)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	for columns.Next() {
+		var index int
+		var name, kind string
+		var required, primary int
+		var defaultValue any
+		if err = columns.Scan(&index, &name, &kind, &required, &defaultValue, &primary); err != nil {
+			break
+		}
+		if name == "data" {
+			hasData = true
+		}
+	}
+	columns.Close()
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	if !hasData {
+		if _, err = db.Exec(`ALTER TABLE assets ADD COLUMN data BLOB`); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
+	if err = l.migrateAssets(); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return l, nil
+}
+
+func (l *Library) migrateAssets() error {
+	rows, err := l.db.Query(`SELECT hash,suffix FROM assets WHERE data IS NULL`)
+	if err != nil {
+		return err
+	}
+	type asset struct{ hash, suffix string }
+	var missing []asset
+	for rows.Next() {
+		var a asset
+		if err = rows.Scan(&a.hash, &a.suffix); err != nil {
+			break
+		}
+		missing = append(missing, a)
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	for _, a := range missing {
+		data, e := os.ReadFile(filepath.Join(l.dir, "assets", a.hash+a.suffix))
+		if e != nil {
+			return fmt.Errorf("migrating %s: %w", a.hash, e)
+		}
+		if _, e = l.db.Exec(`UPDATE assets SET data=? WHERE hash=?`, data, a.hash); e != nil {
+			return e
+		}
+	}
+	return nil
 }
 
 func (l *Library) Close() error { return l.db.Close() }
@@ -91,6 +172,10 @@ func (l *Library) Replace(ctx context.Context, id, path, source, origin string) 
 	if err = tmp.Close(); err != nil {
 		return Session{}, err
 	}
+	data, err := os.ReadFile(tmp.Name())
+	if err != nil {
+		return Session{}, err
+	}
 	// Include the parser extension in the storage key. Identical bytes with
 	// different supported extensions can require different loading paths.
 	h.Write([]byte(suffix))
@@ -119,7 +204,7 @@ func (l *Library) Replace(ctx context.Context, id, path, source, origin string) 
 		return Session{}, err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO assets(hash,suffix,size) VALUES(?,?,?)", hash, suffix, size); err != nil {
+	if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO assets(hash,suffix,size,data) VALUES(?,?,?,?)", hash, suffix, size, data); err != nil {
 		return Session{}, err
 	}
 	var revision int
@@ -187,6 +272,105 @@ func (l *Library) Path(ctx context.Context, id string, revision int) (string, er
 		return "", err
 	}
 	return filepath.Join(l.dir, "assets", hash+suffix), nil
+}
+
+// Read returns the original recording bytes held in SQLite.
+func (l *Library) Read(ctx context.Context, id string, revision int) ([]byte, string, error) {
+	var data []byte
+	var suffix string
+	err := l.db.QueryRowContext(ctx, `SELECT a.data,a.suffix FROM revisions r JOIN assets a ON a.hash=r.asset_hash JOIN sessions s ON s.id=r.session_id WHERE s.id=? AND r.number=CASE WHEN ?=0 THEN s.current_revision ELSE ? END AND s.deleted=0`, id, revision, revision).Scan(&data, &suffix)
+	return data, suffix, err
+}
+
+// Tracked reports whether a physical file still matches the version imported.
+func (l *Library) Tracked(ctx context.Context, path string, size, modified int64) (bool, error) {
+	var oldSize, oldModified int64
+	err := l.db.QueryRowContext(ctx, `SELECT size,modified FROM source_files WHERE path=?`, path).Scan(&oldSize, &oldModified)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return size == oldSize && modified == oldModified, nil
+}
+
+func (l *Library) Track(ctx context.Context, path string, size, modified int64, session Session) error {
+	var hash string
+	if err := l.db.QueryRowContext(ctx, `SELECT asset_hash FROM revisions WHERE session_id=? AND number=?`, session.ID, session.Revision).Scan(&hash); err != nil {
+		return err
+	}
+	_, err := l.db.ExecContext(ctx, `INSERT INTO source_files(path,session_id,size,modified,asset_hash) VALUES(?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET session_id=excluded.session_id,size=excluded.size,modified=excluded.modified,asset_hash=excluded.asset_hash`, path, session.ID, size, modified, hash)
+	return err
+}
+
+func (l *Library) SourceSession(ctx context.Context, path string) (string, error) {
+	var id string
+	err := l.db.QueryRowContext(ctx, `SELECT session_id FROM source_files WHERE path=?`, path).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+func (l *Library) IsDeleted(ctx context.Context, id string) (bool, error) {
+	var deleted bool
+	err := l.db.QueryRowContext(ctx, `SELECT deleted FROM sessions WHERE id=?`, id).Scan(&deleted)
+	return deleted, err
+}
+
+func (l *Library) Files(ctx context.Context) ([]SourceFile, error) {
+	rows, err := l.db.QueryContext(ctx, `SELECT path,session_id,size,modified FROM source_files ORDER BY path`)
+	if err != nil {
+		return nil, err
+	}
+	out := []SourceFile{}
+	for rows.Next() {
+		var f SourceFile
+		var modified int64
+		if err = rows.Scan(&f.Path, &f.SessionID, &f.Size, &modified); err != nil {
+			return nil, err
+		}
+		info, e := os.Stat(f.Path)
+		switch {
+		case errors.Is(e, os.ErrNotExist):
+			f.Status = "missing"
+		case e != nil:
+			f.Status = "error"
+		case info.Size() != f.Size || info.ModTime().UnixNano() != modified:
+			f.Status = "changed"
+		default:
+			f.Status = "imported"
+		}
+		out = append(out, f)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	problems, err := l.db.QueryContext(ctx, `SELECT path,message FROM source_errors ORDER BY path`)
+	if err != nil {
+		return nil, err
+	}
+	defer problems.Close()
+	for problems.Next() {
+		var path, message string
+		if err = problems.Scan(&path, &message); err != nil {
+			return nil, err
+		}
+		out = append(out, SourceFile{Path: path, Status: "error: " + message})
+	}
+	return out, problems.Err()
+}
+
+func (l *Library) SourceError(ctx context.Context, path string, problem error) error {
+	_, err := l.db.ExecContext(ctx, `INSERT INTO source_errors(path,message) VALUES(?,?) ON CONFLICT(path) DO UPDATE SET message=excluded.message`, path, problem.Error())
+	return err
+}
+func (l *Library) ClearSourceError(ctx context.Context, path string) error {
+	_, err := l.db.ExecContext(ctx, `DELETE FROM source_errors WHERE path=?`, path)
+	return err
 }
 
 func (l *Library) Rename(ctx context.Context, id, name string) error {

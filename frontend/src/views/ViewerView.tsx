@@ -12,6 +12,7 @@ import { AeroPanel } from '../components/AeroPanel'
 import { LaunchPanel } from '../components/LaunchPanel'
 import { MathEditor } from '../components/MathEditor'
 import { PlotPanel } from '../components/PlotPanel'
+import { ComparisonPanel } from '../components/ComparisonPanel'
 import { Sidebar } from '../components/Sidebar'
 import { SpectrumPanel } from '../components/SpectrumPanel'
 import { RangeBar } from '../components/RangeBar'
@@ -155,6 +156,7 @@ function LoadedLog({
   onReload?: () => void
 } & LiveProps) {
   const [notice, setNotice] = useState('')
+  const [comparing, setComparing] = useState(false)
   const { base, recalibrate } = useRecalibration(loaded, setNotice, onReload)
   const analysis = useSimChannels(useAnalysis(base, useInfo()?.channels ?? undefined))
   const { session, laps, gps, distance } = analysis
@@ -324,6 +326,13 @@ function LoadedLog({
         <button type="button" className={toolbarButton} disabled={loading} onClick={onOpenFile}>
           {loading ? 'Opening…' : 'Open log…'}
         </button>
+        <button
+          type="button"
+          className={comparing ? toolbarButtonActive : toolbarButton}
+          onClick={() => setComparing(!comparing)}
+        >
+          Compare…
+        </button>
         {watching ? (
           <>
             <button
@@ -414,6 +423,9 @@ function LoadedLog({
         </button>
       </div>
 
+      {comparing && (
+        <ComparisonPanel base={session} laps={laps} onClose={() => setComparing(false)} />
+      )}
       <div className="flex min-h-0 flex-1">
         <ChannelList
           channels={listChannels}

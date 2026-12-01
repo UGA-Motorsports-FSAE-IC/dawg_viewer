@@ -210,14 +210,15 @@ remounting it loses nothing.
 
 ## Logs tab (views/LogsView.tsx)
 
-Two lists: logs on the logger (Connect, Download selected, Download latest,
-Done) and files in the logs folder (Open, and Convert for `.bin`). The view is
+The default Library view lists saved sessions, revision history and tracked physical files. The Files & logger view contains the logger list (Connect, Download selected, Download latest, Done) and files in the logs folder (Open, and Convert for `.bin`). The view is
 only mounted while its tab is open: opening it loads the local list, and
 closing it calls `FinishRemote` so the logger starts recording again.
 Download progress comes from `logs:progress` events. App owns a synchronous
 in-flight guard for log opening, shared by the Logs tab, Viewer file picker,
 setups, and reloads. While it is held, the Logs tab disables its local Open
 buttons and shows an opening status; additional open requests are ignored.
+
+The Viewer toolbar opens `components/ComparisonPanel.tsx` for overlapping traces from sessions or laps. It loads each original session separately, interpolates a selected shared channel onto an elapsed-time grid and saves trace selections through `state/storage.ts`. Comparison does not create a recording in the library.
 
 ## Viewer tab
 

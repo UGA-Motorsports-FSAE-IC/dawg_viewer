@@ -3,6 +3,7 @@ import { LogService } from '../../bindings/dawg_viewer/services'
 import type {
   Session as LibrarySession,
   Revision,
+  SourceFile,
 } from '../../bindings/dawg_viewer/internal/sessionlibrary/models'
 import { toolbarButton } from '../ui'
 
@@ -19,11 +20,13 @@ export function SessionLibrary({ onOpen, opening }: Props) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [query, setQuery] = useState('')
-  const [mergeIds, setMergeIds] = useState<string[]>([])
   const [summary, setSummary] = useState('')
+  const [showFiles, setShowFiles] = useState(false)
+  const [files, setFiles] = useState<SourceFile[]>([])
   const refresh = useCallback(async () => {
     setSessions((await LogService.Sessions(deleted)) ?? [])
-  }, [deleted])
+    if (showFiles) setFiles((await LogService.LibraryFiles()) ?? [])
+  }, [deleted, showFiles])
   useEffect(() => {
     void LogService.Sessions(deleted).then(
       (items) => setSessions(items ?? []),
@@ -73,9 +76,24 @@ export function SessionLibrary({ onOpen, opening }: Props) {
       )
     })
   return (
-    <section className="border-b border-zinc-800 px-3 py-2 text-xs">
+    <section className="flex min-h-0 flex-1 flex-col border-b border-zinc-800 px-3 py-2 text-xs">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="mr-auto text-sm font-medium">Session library</h2>
+        <button className={toolbarButton} onClick={() => setShowFiles(false)}>
+          Sessions
+        </button>
+        <button
+          className={toolbarButton}
+          onClick={() => {
+            setShowFiles(true)
+            void LogService.LibraryFiles().then(
+              (items) => setFiles(items ?? []),
+              (e: unknown) => setError(String(e)),
+            )
+          }}
+        >
+          Files
+        </button>
         <input
           aria-label="Filter sessions"
           placeholder="Filter sessions"
@@ -98,67 +116,42 @@ export function SessionLibrary({ onOpen, opening }: Props) {
         </button>
       </div>
       {error && <p className="text-red-300">{error}</p>}
-      <div className="mt-2 max-h-32 overflow-y-auto">
-        {sessions
-          .filter((s) => s.name.toLowerCase().includes(query.toLowerCase()))
-          .map((s) => (
-            <span key={s.id} className="mr-2 inline-flex items-center gap-1">
-              {!deleted && (
-                <input
-                  aria-label={`Merge ${s.name}`}
-                  type="checkbox"
-                  checked={mergeIds.includes(s.id)}
-                  onChange={() =>
-                    setMergeIds((old) =>
-                      old.includes(s.id) ? old.filter((id) => id !== s.id) : [...old, s.id],
-                    )
-                  }
-                />
-              )}
-              <button
-                className={`mb-1 rounded px-2 py-1 ${selected === s.id ? 'bg-zinc-700' : 'bg-zinc-900'}`}
-                onClick={() => {
-                  setSelected(s.id)
-                  setSummary('')
-                }}
-                onDoubleClick={() => !opening && !deleted && onOpen(`library:${s.id}`)}
-              >
-                {s.name} · rev {s.revision} · {s.source}
-              </button>
-            </span>
-          ))}
+      <div className="mt-2 min-h-0 flex-1 overflow-y-auto">
+        {showFiles &&
+          files
+            .filter((f) => f.path.toLowerCase().includes(query.toLowerCase()))
+            .map((f) => (
+              <div key={f.path} className="flex gap-3 border-b border-zinc-800 px-3 py-2">
+                <span className="min-w-0 flex-1 truncate" title={f.path}>
+                  {f.path}
+                </span>
+                {f.sessionId && (
+                  <span className="text-zinc-400">
+                    {sessions.find((s) => s.id === f.sessionId)?.name ?? f.sessionId}
+                  </span>
+                )}
+                <span className="text-zinc-400">{f.status}</span>
+              </div>
+            ))}
+        {!showFiles &&
+          sessions
+            .filter((s) => s.name.toLowerCase().includes(query.toLowerCase()))
+            .map((s) => (
+              <div key={s.id} className="border-b border-zinc-800">
+                <button
+                  className={`w-full px-3 py-2 text-left hover:bg-zinc-800 ${selected === s.id ? 'bg-zinc-800' : ''}`}
+                  onClick={() => {
+                    setSelected(s.id)
+                    setSummary('')
+                  }}
+                  onDoubleClick={() => !opening && !deleted && onOpen(`library:${s.id}`)}
+                >
+                  {s.name} · rev {s.revision} · {s.source}
+                </button>
+              </div>
+            ))}
       </div>
-      {!deleted && (
-        <button
-          className={toolbarButton}
-          disabled={busy || mergeIds.length < 2}
-          onClick={() =>
-            void run(async () => {
-              await LogService.MergeSessions(mergeIds)
-              setMergeIds([])
-            })
-          }
-        >
-          Merge selected in selection order
-        </button>
-      )}
-      {!deleted && (
-        <button
-          className={toolbarButton}
-          disabled={busy || mergeIds.length !== 2}
-          onClick={() =>
-            void run(async () => {
-              const comparison = await LogService.CompareSessions(mergeIds[0], mergeIds[1])
-              setSummary(
-                `${comparison.left.duration.toFixed(1)} s / ${comparison.right.duration.toFixed(1)} s · Shared channels: ${(comparison.sharedChannels ?? []).join(', ')}`,
-              )
-            })
-          }
-        >
-          Compare selected
-        </button>
-      )}
-      {selected && sessions.some((s) => s.id === selected) && (
+      {!showFiles && selected && sessions.some((s) => s.id === selected) && (
         <div className="flex flex-wrap items-center gap-2">
           {!deleted && (
             <>

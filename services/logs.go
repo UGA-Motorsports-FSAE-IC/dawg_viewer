@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -88,16 +88,45 @@ type LogService struct {
 	libraryErr  error
 	libraryOnce sync.Once
 
-	mu       sync.Mutex
-	serverOn *deviceTarget
-	data     logdata.Store
+	mu         sync.Mutex
+	serverOn   *deviceTarget
+	data       logdata.Store
+	scanMu     sync.Mutex
+	scanCancel context.CancelFunc
+	scanWG     sync.WaitGroup
 }
 
 func NewLogService(live *LiveService) *LogService {
 	return &LogService{live: live}
 }
 
+func (s *LogService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+	scanCtx, cancel := context.WithCancel(ctx)
+	s.scanCancel = cancel
+	s.scanWG.Add(1)
+	go func() {
+		defer s.scanWG.Done()
+		ticker := time.NewTicker(15 * time.Second)
+		defer ticker.Stop()
+		for {
+			if err := s.SyncLogsFolder(); err != nil {
+				log.Printf("session library scan: %v", err)
+			}
+			select {
+			case <-scanCtx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	return nil
+}
+
 func (s *LogService) ServiceShutdown() error {
+	if s.scanCancel != nil {
+		s.scanCancel()
+	}
+	s.scanWG.Wait()
 	s.data.Clear()
 	if s.library != nil {
 		_ = s.library.Close()
@@ -121,11 +150,105 @@ func (s *LogService) sessionLibrary() (*sessionlibrary.Library, error) {
 }
 
 func (s *LogService) Sessions(deleted bool) ([]sessionlibrary.Session, error) {
+	if !deleted {
+		if err := s.SyncLogsFolder(); err != nil {
+			return nil, err
+		}
+	}
 	l, err := s.sessionLibrary()
 	if err != nil {
 		return nil, err
 	}
 	return l.List(context.Background(), deleted)
+}
+
+// SyncLogsFolder imports finalized CSVs and records their physical source.
+func (s *LogService) SyncLogsFolder() error {
+	s.scanMu.Lock()
+	defer s.scanMu.Unlock()
+	l, err := s.sessionLibrary()
+	if err != nil {
+		return err
+	}
+	dir, err := config.Locate(s.live.override)
+	if err != nil {
+		return err
+	}
+	settings, err := config.LoadSettings(dir.Path)
+	if err != nil {
+		return err
+	}
+	folder := config.ResolvePath(dir.Path, settings.LogsDir)
+	entries, err := os.ReadDir(folder)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".csv") {
+			continue
+		}
+		path := filepath.Join(folder, entry.Name())
+		info, e := entry.Info()
+		if e != nil {
+			return e
+		}
+		if time.Since(info.ModTime()) < 2*time.Second {
+			continue
+		}
+		ctx := context.Background()
+		tracked, e := l.Tracked(ctx, path, info.Size(), info.ModTime().UnixNano())
+		if e != nil {
+			return e
+		}
+		if tracked {
+			continue
+		}
+		id, e := l.SourceSession(ctx, path)
+		if e != nil {
+			return e
+		}
+		if id != "" {
+			deleted, e := l.IsDeleted(ctx, id)
+			if e != nil {
+				return e
+			}
+			if deleted {
+				continue
+			}
+		}
+		if _, _, e = logfile.Load(path, logfile.Options{}); e != nil {
+			if err = l.SourceError(ctx, path, e); err != nil {
+				return err
+			}
+			continue
+		}
+		end, e := os.Stat(path)
+		if e != nil {
+			return e
+		}
+		if end.Size() != info.Size() || !end.ModTime().Equal(info.ModTime()) {
+			continue
+		}
+		var session sessionlibrary.Session
+		if id == "" {
+			session, e = l.Import(ctx, path, "folder", path)
+		} else {
+			session, e = l.Replace(ctx, id, path, "folder", path)
+		}
+		if e != nil {
+			return e
+		}
+		if e = l.Track(ctx, path, end.Size(), end.ModTime().UnixNano(), session); e != nil {
+			return e
+		}
+		if e = l.ClearSourceError(ctx, path); e != nil {
+			return e
+		}
+	}
+	return nil
 }
 
 func (s *LogService) SessionHistory(id string) ([]sessionlibrary.Revision, error) {
@@ -134,6 +257,14 @@ func (s *LogService) SessionHistory(id string) ([]sessionlibrary.Revision, error
 		return nil, err
 	}
 	return l.History(context.Background(), id)
+}
+
+func (s *LogService) LibraryFiles() ([]sessionlibrary.SourceFile, error) {
+	l, err := s.sessionLibrary()
+	if err != nil {
+		return nil, err
+	}
+	return l.Files(context.Background())
 }
 
 func (s *LogService) ImportSession(path string) (sessionlibrary.Session, error) {
@@ -148,7 +279,72 @@ func (s *LogService) importSession(path, source, origin string) (sessionlibrary.
 	if _, _, err = logfile.Load(path, logfile.Options{}); err != nil {
 		return sessionlibrary.Session{}, err
 	}
-	return l.Import(context.Background(), path, source, origin)
+	return s.recordSource(l, path, source, origin)
+}
+
+func (s *LogService) recordSource(l *sessionlibrary.Library, path, source, origin string) (sessionlibrary.Session, error) {
+	s.scanMu.Lock()
+	defer s.scanMu.Unlock()
+	ctx := context.Background()
+	before, err := os.Stat(path)
+	if err != nil {
+		return sessionlibrary.Session{}, err
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return sessionlibrary.Session{}, err
+	}
+	tracked, err := l.Tracked(ctx, abs, before.Size(), before.ModTime().UnixNano())
+	if err != nil {
+		return sessionlibrary.Session{}, err
+	}
+	id, err := l.SourceSession(ctx, abs)
+	if err != nil {
+		return sessionlibrary.Session{}, err
+	}
+	if tracked {
+		items, err := l.List(ctx, false)
+		if err != nil {
+			return sessionlibrary.Session{}, err
+		}
+		for _, item := range items {
+			if item.ID == id {
+				return item, nil
+			}
+		}
+	}
+	if id != "" {
+		deleted, err := l.IsDeleted(ctx, id)
+		if err != nil {
+			return sessionlibrary.Session{}, err
+		}
+		if deleted {
+			return sessionlibrary.Session{}, fmt.Errorf("source %s belongs to a removed session", path)
+		}
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		return sessionlibrary.Session{}, err
+	}
+	if before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
+		return sessionlibrary.Session{}, fmt.Errorf("%s changed during import", path)
+	}
+	var session sessionlibrary.Session
+	if id == "" {
+		session, err = l.Import(ctx, path, source, origin)
+	} else {
+		session, err = l.Replace(ctx, id, path, source, origin)
+	}
+	if err != nil {
+		return sessionlibrary.Session{}, err
+	}
+	if err = l.Track(ctx, abs, after.Size(), after.ModTime().UnixNano(), session); err != nil {
+		return sessionlibrary.Session{}, err
+	}
+	if err = l.ClearSourceError(ctx, abs); err != nil {
+		return sessionlibrary.Session{}, err
+	}
+	return session, nil
 }
 
 func (s *LogService) ReplaceSession(id, path string) (sessionlibrary.Session, error) {
@@ -167,11 +363,34 @@ func (s *LogService) OpenSession(id string, revision int) (*ViewerLog, error) {
 	if err != nil {
 		return nil, err
 	}
-	path, err := l.Path(context.Background(), id, revision)
+	path, cleanup, err := storedFile(l, id, revision)
 	if err != nil {
 		return nil, err
 	}
+	defer cleanup()
 	return s.Load(path)
+}
+
+func storedFile(l *sessionlibrary.Library, id string, revision int) (string, func(), error) {
+	data, suffix, err := l.Read(context.Background(), id, revision)
+	if err != nil {
+		return "", nil, err
+	}
+	f, err := os.CreateTemp("", "dawg-session-*"+suffix)
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup := func() { _ = os.Remove(f.Name()) }
+	if _, err = f.Write(data); err != nil {
+		f.Close()
+		cleanup()
+		return "", nil, err
+	}
+	if err = f.Close(); err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	return f.Name(), cleanup, nil
 }
 
 func (s *LogService) RenameSession(id, name string) error {
@@ -243,10 +462,11 @@ func (s *LogService) InspectSession(id string) (SessionSummary, error) {
 	if err != nil {
 		return SessionSummary{}, err
 	}
-	path, err := l.Path(context.Background(), id, 0)
+	path, cleanup, err := storedFile(l, id, 0)
 	if err != nil {
 		return SessionSummary{}, err
 	}
+	defer cleanup()
 	t, _, err := logfile.Load(path, logfile.Options{})
 	if err != nil {
 		return SessionSummary{}, err
@@ -256,82 +476,6 @@ func (s *LogService) InspectSession(id string) (SessionSummary, error) {
 		out.Duration = (t.TimeMS[out.Rows-1] - t.TimeMS[0]) / 1000
 	}
 	return out, nil
-}
-
-// MergeSessions appends recordings in the order supplied and records their IDs as provenance.
-func (s *LogService) MergeSessions(ids []string) (sessionlibrary.Session, error) {
-	if len(ids) < 2 {
-		return sessionlibrary.Session{}, errors.New("select at least two sessions")
-	}
-	l, err := s.sessionLibrary()
-	if err != nil {
-		return sessionlibrary.Session{}, err
-	}
-	var tables []*logfile.Table
-	names := map[string]string{}
-	for _, id := range ids {
-		path, e := l.Path(context.Background(), id, 0)
-		if e != nil {
-			return sessionlibrary.Session{}, e
-		}
-		t, _, e := logfile.Load(path, logfile.Options{})
-		if e != nil {
-			return sessionlibrary.Session{}, e
-		}
-		if len(t.TimeMS) == 0 {
-			return sessionlibrary.Session{}, fmt.Errorf("session %s is empty", id)
-		}
-		for i, name := range t.Columns {
-			if unit, ok := names[name]; ok && unit != t.Units[i] {
-				return sessionlibrary.Session{}, fmt.Errorf("channel %s has conflicting units", name)
-			}
-			names[name] = t.Units[i]
-		}
-		tables = append(tables, t)
-	}
-	columns := make([]string, 0, len(names))
-	for name := range names {
-		columns = append(columns, name)
-	}
-	sort.Strings(columns)
-	merged := &logfile.Table{Columns: columns}
-	for _, name := range columns {
-		merged.Units = append(merged.Units, names[name])
-		merged.Precise = append(merged.Precise, true)
-		merged.Values = append(merged.Values, []float64{})
-	}
-	end := 0.0
-	for _, t := range tables {
-		first := t.TimeMS[0]
-		indices := map[string]int{}
-		for i, name := range t.Columns {
-			indices[name] = i
-		}
-		for row, ts := range t.TimeMS {
-			merged.TimeMS = append(merged.TimeMS, end+ts-first)
-			for c, name := range columns {
-				value := math.NaN()
-				if i, ok := indices[name]; ok {
-					value = t.Values[i][row]
-				}
-				merged.Values[c] = append(merged.Values[c], value)
-			}
-		}
-		end = merged.TimeMS[len(merged.TimeMS)-1] + 1
-	}
-	file, err := os.CreateTemp("", "dawg-merge-*.csv")
-	if err != nil {
-		return sessionlibrary.Session{}, err
-	}
-	defer os.Remove(file.Name())
-	if err = logfile.WriteTableCSV(file, merged); err != nil {
-		file.Close()
-		return sessionlibrary.Session{}, err
-	}
-	if err = file.Close(); err != nil {
-		return sessionlibrary.Session{}, err
-	}
-	return l.Import(context.Background(), file.Name(), "merge", strings.Join(ids, ","))
 }
 
 func (s *LogService) fileServerTarget() (deviceTarget, *config.FileServer, error) {
@@ -476,6 +620,9 @@ func (s *LogService) FinishRemote() error {
 }
 
 func (s *LogService) LocalLogs() ([]LocalLog, error) {
+	if err := s.SyncLogsFolder(); err != nil {
+		return nil, err
+	}
 	t, err := s.live.target()
 	if err != nil {
 		return nil, err
@@ -537,6 +684,15 @@ func (s *LogService) Load(path string) (*ViewerLog, error) {
 	}
 	if len(tab.TimeMS) == 0 || len(tab.Columns) == 0 {
 		return nil, fmt.Errorf("%s has no data", filepath.Base(path))
+	}
+	if !strings.HasPrefix(filepath.Base(path), "dawg-session-") {
+		l, err := s.sessionLibrary()
+		if err != nil {
+			return nil, err
+		}
+		if _, err = s.recordSource(l, path, "local", path); err != nil {
+			return nil, err
+		}
 	}
 
 	rows := len(tab.TimeMS)

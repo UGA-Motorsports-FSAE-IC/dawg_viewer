@@ -3,5 +3,6 @@
 
 export type {
     Revision,
-    Session
+    Session,
+    SourceFile
 } from "./models.js";

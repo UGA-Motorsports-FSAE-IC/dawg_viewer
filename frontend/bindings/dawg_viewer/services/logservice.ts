@@ -37,6 +37,10 @@ export function InspectSession(id: string): $CancellablePromise<$models.SessionS
     return $Call.ByID(3202861871, id);
 }
 
+export function LibraryFiles(): $CancellablePromise<sessionlibrary$0.SourceFile[] | null> {
+    return $Call.ByID(1862959561);
+}
+
 export function Load(path: string): $CancellablePromise<$models.ViewerLog | null> {
     return $Call.ByID(3676432083, path);
 }
@@ -47,13 +51,6 @@ export function LocalLogs(): $CancellablePromise<$models.LocalLog[] | null> {
 
 export function LogsFolder(): $CancellablePromise<string> {
     return $Call.ByID(3087631844);
-}
-
-/**
- * MergeSessions appends recordings in the order supplied and records their IDs as provenance.
- */
-export function MergeSessions(ids: string[] | null): $CancellablePromise<sessionlibrary$0.Session> {
-    return $Call.ByID(2488578352, ids);
 }
 
 export function OpenLogsFolder(): $CancellablePromise<void> {
@@ -94,6 +91,13 @@ export function SessionHistory(id: string): $CancellablePromise<sessionlibrary$0
 
 export function Sessions(deleted: boolean): $CancellablePromise<sessionlibrary$0.Session[] | null> {
     return $Call.ByID(3878265642, deleted);
+}
+
+/**
+ * SyncLogsFolder imports finalized CSVs and records their physical source.
+ */
+export function SyncLogsFolder(): $CancellablePromise<void> {
+    return $Call.ByID(1417873451);
 }
 
 export function TrashSession(id: string): $CancellablePromise<void> {

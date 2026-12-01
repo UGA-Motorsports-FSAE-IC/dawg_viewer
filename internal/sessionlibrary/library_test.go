@@ -2,10 +2,52 @@ package sessionlibrary
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestMigratesExistingAssetIntoDatabase(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "library")
+	if err := os.MkdirAll(filepath.Join(root, "assets"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(root, "sessions.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`CREATE TABLE assets(hash TEXT PRIMARY KEY,suffix TEXT NOT NULL,size INTEGER NOT NULL);
+	CREATE TABLE sessions(id TEXT PRIMARY KEY,name TEXT NOT NULL,current_revision INTEGER NOT NULL,deleted INTEGER NOT NULL DEFAULT 0);
+	CREATE TABLE revisions(session_id TEXT NOT NULL,number INTEGER NOT NULL,asset_hash TEXT NOT NULL,source TEXT NOT NULL,origin TEXT NOT NULL,created INTEGER NOT NULL);
+	INSERT INTO assets VALUES('old','.csv',4);
+	INSERT INTO sessions VALUES('s','old',1,0);
+	INSERT INTO revisions VALUES('s',1,'old','local','old.csv',0);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	asset := filepath.Join(root, "assets", "old.csv")
+	if err = os.WriteFile(asset, []byte("data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	l, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(asset); err != nil {
+		t.Fatal(err)
+	}
+	data, _, err := l.Read(context.Background(), "s", 1)
+	if err != nil || string(data) != "data" {
+		t.Fatalf("migrated %q: %v", data, err)
+	}
+	if err = l.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestImportReplaceAndRestore(t *testing.T) {
 	ctx := context.Background()
@@ -62,5 +104,12 @@ func TestImportReplaceAndRestore(t *testing.T) {
 	}
 	if _, err = l.Path(ctx, s.ID, 0); err != nil {
 		t.Fatal(err)
+	}
+	if err = os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	data, suffix, err := l.Read(ctx, s.ID, 1)
+	if err != nil || suffix != ".csv" || string(data) != "timestamp_ms,RPM\n0,1000\n" {
+		t.Fatalf("database copy %q %q: %v", data, suffix, err)
 	}
 }
