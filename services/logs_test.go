@@ -94,6 +94,15 @@ func TestLoadServesColumnsOnce(t *testing.T) {
 	if v.Rows != 3 || len(v.Channels) != 2 || v.Channels[0].Name != "RPM" || v.Note != "" {
 		t.Fatalf("metadata %+v", v)
 	}
+	if !strings.HasPrefix(v.Path, "library:") {
+		t.Fatalf("recording opened outside library: %q", v.Path)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Load(path); err != nil {
+		t.Fatalf("reopen missing source from database: %v", err)
+	}
 
 	nextCalled := false
 	h := LogDataMiddleware(s)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { nextCalled = true }))

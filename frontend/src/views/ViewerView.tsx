@@ -12,7 +12,7 @@ import { AeroPanel } from '../components/AeroPanel'
 import { LaunchPanel } from '../components/LaunchPanel'
 import { MathEditor } from '../components/MathEditor'
 import { PlotPanel } from '../components/PlotPanel'
-import { ComparisonPanel } from '../components/ComparisonPanel'
+import { ComparisonPanel, type ComparisonState } from '../components/ComparisonPanel'
 import { Sidebar } from '../components/Sidebar'
 import { SpectrumPanel } from '../components/SpectrumPanel'
 import { RangeBar } from '../components/RangeBar'
@@ -157,6 +157,7 @@ function LoadedLog({
 } & LiveProps) {
   const [notice, setNotice] = useState('')
   const [comparing, setComparing] = useState(false)
+  const [comparison, setComparison] = useState<ComparisonState | null>(null)
   const { base, recalibrate } = useRecalibration(loaded, setNotice, onReload)
   const analysis = useSimChannels(useAnalysis(base, useInfo()?.channels ?? undefined))
   const { session, laps, gps, distance } = analysis
@@ -424,7 +425,15 @@ function LoadedLog({
       </div>
 
       {comparing && (
-        <ComparisonPanel base={session} laps={laps} onClose={() => setComparing(false)} />
+        <ComparisonPanel
+          base={session}
+          laps={laps}
+          onChange={setComparison}
+          onClose={() => {
+            setComparing(false)
+            setComparison(null)
+          }}
+        />
       )}
       <div className="flex min-h-0 flex-1">
         <ChannelList
@@ -518,7 +527,14 @@ function LoadedLog({
                     />
                   )
                 default:
-                  return <PlotPanel key={key} {...common} extraChannels={extra} />
+                  return (
+                    <PlotPanel
+                      key={key}
+                      {...common}
+                      extraChannels={extra}
+                      comparison={comparison}
+                    />
+                  )
               }
             })}
           </main>

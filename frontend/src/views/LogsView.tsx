@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Events } from '@wailsio/runtime'
 import { LogService } from '../../bindings/dawg_viewer/services'
 import type { LocalLog, LogProgress, RemoteLog } from '../../bindings/dawg_viewer/services/models'
@@ -39,17 +39,31 @@ export function LogsView({ onOpen, opening = false }: Props) {
   const [progress, setProgress] = useState<LogProgress | null>(null)
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshStatus, setRefreshStatus] = useState('')
   const wanted = query.trim().toLowerCase()
-  const shownLocal = wanted ? local.filter((l) => l.name.toLowerCase().includes(wanted)) : local
+  const shownLocal = useMemo(() => {
+    const visible = wanted ? local.filter((l) => l.name.toLowerCase().includes(wanted)) : local
+    return visible.map((log) => ({
+      ...log,
+      when: formatWhen(log.modified),
+      sizeText: formatSize(log.size),
+      kindText: KIND_LABEL[log.kind] ?? log.kind,
+    }))
+  }, [local, wanted])
 
   const refreshLocal = useCallback(async () => {
     try {
       setFolder(await LogService.LogsFolder())
-      setLocal((await LogService.LocalLogs()) ?? [])
+      const next = (await LogService.LocalLogs()) ?? []
+      const changed = JSON.stringify(local) !== JSON.stringify(next)
+      setLocal(changed ? next : local)
+      return changed ? 'Updated' : 'Up to date'
     } catch (e) {
       setError(errorText(e))
+      return ''
     }
-  }, [])
+  }, [local])
 
   useEffect(() => {
     LogService.LogsFolder().then(setFolder, (e: unknown) => setError(errorText(e)))
@@ -125,17 +139,17 @@ export function LogsView({ onOpen, opening = false }: Props) {
 
   return (
     <div className="flex h-full flex-col">
-      <nav className="flex gap-2 border-b border-zinc-800 px-3 py-2 text-xs">
+      <nav className="flex gap-2 border-b border-zinc-800 px-3 py-2 text-sm">
         <button
           type="button"
-          className={section === 'library' ? 'text-white' : 'text-zinc-400'}
+          className={`rounded px-4 py-2 ${section === 'library' ? 'bg-zinc-800 text-white' : 'text-zinc-400'}`}
           onClick={() => setSection('library')}
         >
           Library
         </button>
         <button
           type="button"
-          className={section === 'sources' ? 'text-white' : 'text-zinc-400'}
+          className={`rounded px-4 py-2 ${section === 'sources' ? 'bg-zinc-800 text-white' : 'text-zinc-400'}`}
           onClick={() => setSection('sources')}
         >
           Files & logger
@@ -286,11 +300,20 @@ export function LogsView({ onOpen, opening = false }: Props) {
                 <button
                   type="button"
                   className={toolbarButton}
-                  disabled={!!busy}
-                  onClick={refreshLocal}
+                  disabled={!!busy || refreshing}
+                  onClick={() => {
+                    setRefreshing(true)
+                    setRefreshStatus('Refreshing…')
+                    void refreshLocal()
+                      .then(setRefreshStatus)
+                      .finally(() => setRefreshing(false))
+                  }}
                 >
-                  Refresh
+                  {refreshing ? '⟳ Refreshing…' : 'Refresh'}
                 </button>
+                <span role="status" className="text-zinc-400">
+                  {refreshStatus}
+                </span>
               </header>
               <div className="min-h-0 flex-1 overflow-y-auto">
                 <table className="w-full text-left text-xs">
@@ -306,18 +329,16 @@ export function LogsView({ onOpen, opening = false }: Props) {
                       >
                         <td
                           className="w-full max-w-0 truncate px-3 py-1.5 text-zinc-300"
-                          title={[l.path, formatWhen(l.modified)].filter(Boolean).join(' · ')}
+                          title={[l.path, l.when].filter(Boolean).join(' · ')}
                         >
                           {l.name}
                         </td>
                         <td className="pr-3 whitespace-nowrap text-zinc-400 tabular-nums @max-[36rem]:hidden">
-                          {formatWhen(l.modified)}
+                          {l.when}
                         </td>
-                        <td className="pr-3 whitespace-nowrap text-zinc-500">
-                          {KIND_LABEL[l.kind] ?? l.kind}
-                        </td>
+                        <td className="pr-3 whitespace-nowrap text-zinc-500">{l.kindText}</td>
                         <td className="text-right whitespace-nowrap text-zinc-500 tabular-nums">
-                          {formatSize(l.size)}
+                          {l.sizeText}
                         </td>
                         <td
                           className="space-x-2 px-3 text-right whitespace-nowrap"

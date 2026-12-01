@@ -20,7 +20,7 @@ export async function openLog(path: string): Promise<Session> {
   }
 
   const session = sessionFromColumns(buf, rows, channelsIn, log, info.get()?.channels ?? {})
-  if (match) session.path = path
+  if (log.path.startsWith('library:')) session.path = log.path
   return session
 }
 

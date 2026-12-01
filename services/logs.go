@@ -368,7 +368,25 @@ func (s *LogService) OpenSession(id string, revision int) (*ViewerLog, error) {
 		return nil, err
 	}
 	defer cleanup()
-	return s.Load(path)
+	v, err := s.loadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	items, err := l.List(context.Background(), false)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range items {
+		if item.ID == id {
+			v.Name = item.Name
+			break
+		}
+	}
+	v.Path = fmt.Sprintf("library:%s", id)
+	if revision != 0 {
+		v.Path = fmt.Sprintf("library:%s:%d", id, revision)
+	}
+	return v, nil
 }
 
 func storedFile(l *sessionlibrary.Library, id string, revision int) (string, func(), error) {
@@ -669,10 +687,53 @@ func (s *LogService) PickFile() (string, error) {
 			dialog.SetDirectory(t.logsDir)
 		}
 	}
-	return dialog.PromptForSingleSelection()
+	path, err := dialog.PromptForSingleSelection()
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "cancelled by user") {
+		return "", nil
+	}
+	return path, err
 }
 
 func (s *LogService) Load(path string) (*ViewerLog, error) {
+	l, err := s.sessionLibrary()
+	if err != nil {
+		return nil, err
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	id, err := l.SourceSession(context.Background(), abs)
+	if err != nil {
+		return nil, err
+	}
+	if id != "" {
+		deleted, err := l.IsDeleted(context.Background(), id)
+		if err != nil {
+			return nil, err
+		}
+		if deleted {
+			return nil, fmt.Errorf("source belongs to a removed session; restore it from Trash")
+		}
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			return s.OpenSession(id, 0)
+		}
+	}
+	opts := logfile.Options{}
+	if t, targetErr := s.live.target(); targetErr == nil {
+		opts = t.options()
+	}
+	if _, _, err := logfile.Load(path, opts); err != nil {
+		return nil, err
+	}
+	session, err := s.recordSource(l, path, "local", path)
+	if err != nil {
+		return nil, err
+	}
+	return s.OpenSession(session.ID, 0)
+}
+
+func (s *LogService) loadFile(path string) (*ViewerLog, error) {
 	opts := logfile.Options{}
 	profile := ""
 	if t, err := s.live.target(); err == nil {
@@ -684,15 +745,6 @@ func (s *LogService) Load(path string) (*ViewerLog, error) {
 	}
 	if len(tab.TimeMS) == 0 || len(tab.Columns) == 0 {
 		return nil, fmt.Errorf("%s has no data", filepath.Base(path))
-	}
-	if !strings.HasPrefix(filepath.Base(path), "dawg-session-") {
-		l, err := s.sessionLibrary()
-		if err != nil {
-			return nil, err
-		}
-		if _, err = s.recordSource(l, path, "local", path); err != nil {
-			return nil, err
-		}
 	}
 
 	rows := len(tab.TimeMS)

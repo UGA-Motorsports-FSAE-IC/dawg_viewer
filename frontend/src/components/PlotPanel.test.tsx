@@ -78,3 +78,36 @@ it('rebuilds when the series scale changes', () => {
   expect(mountPlot).toHaveBeenCalledTimes(2)
   expect(plot.destroy).toHaveBeenCalledOnce()
 })
+
+it('plots a stored comparison on the same time axis', () => {
+  const base = session([0, 1, 1000, 2000])
+  const other = session([0, 1, 1500, 2500])
+  const view = timeView(base.time, [])
+  render(
+    <PlotPanel
+      panel={{ id: 1, kind: 'time', channelIds: ['RPM'], wide: true }}
+      index={0}
+      active
+      session={base}
+      view={view}
+      sync={createViewSync('comparison-test')}
+      dispatch={vi.fn()}
+      comparison={{
+        alignment: 'time',
+        normalize: true,
+        traces: [
+          {
+            trace: { path: 'other', lap: 0, color: '#f87171' },
+            session: other,
+            start: 0,
+            end: 1,
+            axis: other.time,
+          },
+        ],
+      }}
+    />,
+  )
+  const options = vi.mocked(mountPlot).mock.calls[0][1]
+  expect(options.series).toHaveLength(2)
+  expect(options.data[2]).toEqual([1500, 2500])
+})

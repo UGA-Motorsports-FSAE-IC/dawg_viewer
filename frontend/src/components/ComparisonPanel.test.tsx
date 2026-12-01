@@ -1,21 +1,16 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { Session } from '../data/session'
-import { mountPlot } from '../plot/mountPlot'
 import { ComparisonPanel } from './ComparisonPanel'
 
 const mocks = vi.hoisted(() => ({
   sessions: vi.fn(),
   openLog: vi.fn(),
-  destroy: vi.fn(),
 }))
 vi.mock('../../bindings/dawg_viewer/services', () => ({
   LogService: { Sessions: mocks.sessions },
 }))
 vi.mock('../viewer/openLog', () => ({ openLog: mocks.openLog }))
-vi.mock('../plot/mountPlot', () => ({
-  mountPlot: vi.fn(() => ({ destroy: mocks.destroy })),
-}))
 
 const recording = (path: string, name: string, values: number[]): Session => {
   const channel = {
@@ -47,20 +42,21 @@ beforeEach(() => {
 
 it('overlays another library session and restores the selection without creating a merged recording', async () => {
   const base = recording('library:base', 'Base', [10, 15, 20])
-  const { unmount } = render(<ComparisonPanel base={base} laps={[]} onClose={vi.fn()} />)
+  const onChange = vi.fn()
+  const { unmount } = render(
+    <ComparisonPanel base={base} laps={[]} onClose={vi.fn()} onChange={onChange} />,
+  )
   fireEvent.change(await screen.findByLabelText('Add session'), {
     target: { value: 'library:other:1' },
   })
   await waitFor(() => {
-    const calls = vi.mocked(mountPlot).mock.calls
-    expect(calls[calls.length - 1]?.[1].series).toHaveLength(2)
+    expect(onChange.mock.lastCall?.[0].traces).toHaveLength(1)
   })
   expect(JSON.parse(localStorage.getItem('dawg.comparison.library:base')!)).toHaveLength(2)
   unmount()
-  render(<ComparisonPanel base={base} laps={[]} onClose={vi.fn()} />)
+  render(<ComparisonPanel base={base} laps={[]} onClose={vi.fn()} onChange={onChange} />)
   await waitFor(() => {
-    const calls = vi.mocked(mountPlot).mock.calls
-    expect(calls[calls.length - 1]?.[1].series).toHaveLength(2)
+    expect(onChange.mock.lastCall?.[0].traces).toHaveLength(1)
   })
   expect(mocks.openLog).toHaveBeenCalledWith('library:other:1')
 })

@@ -9,6 +9,7 @@ import { useRawChannels } from '../state/rawChannels'
 import type { ViewSync } from '../plot/sync'
 import type { LayoutAction, Panel } from '../state/layout'
 import type { XView } from '../viewer/xview'
+import type { ComparisonState } from './ComparisonPanel'
 import { PanelFrame, PlotTools } from './PanelFrame'
 
 interface Props {
@@ -20,6 +21,7 @@ interface Props {
   sync: ViewSync
   dispatch: Dispatch<LayoutAction>
   extraChannels?: Session['channels']
+  comparison?: ComparisonState | null
 }
 
 const NO_VALUE = '–'
@@ -37,6 +39,7 @@ export const PlotPanel = memo(function PlotPanel({
   sync,
   dispatch,
   extraChannels,
+  comparison,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const plotRef = useRef<MountedPlot | null>(null)
@@ -66,7 +69,47 @@ export const PlotPanel = memo(function PlotPanel({
       }),
     [panel.channelIds, session, extraChannels, raws],
   )
-  const series = useMemo(() => view.series(channels), [view, channels])
+  const series = useMemo(() => {
+    const current = view.series(channels)
+    if (!comparison || comparison.alignment !== view.mode) return current
+    for (const { trace, session: other, start, end, axis } of comparison.traces) {
+      for (const channel of channels) {
+        const source = other.channels.find(
+          (candidate) => candidate.name === channel.name && candidate.unit === channel.unit,
+        )
+        if (!source) continue
+        const values: (number | null)[] = []
+        let index = start
+        for (let point = 0; point < view.x.length; point++) {
+          const plottedPosition = view.x[point] - (view.mode === 'time' ? view.x[0] : 0)
+          const scale =
+            view.mode === 'distance' && comparison.normalize
+              ? (axis[end] - axis[start]) / view.bounds[1]
+              : 1
+          const position = plottedPosition * scale + axis[start]
+          while (index < end - 1 && axis[index + 1] < position) index++
+          if (position < axis[start] || position > axis[end]) {
+            values.push(null)
+            continue
+          }
+          const span = axis[index + 1] - axis[index]
+          const fraction = span > 0 ? (position - axis[index]) / span : 0
+          const value =
+            source.data[index] + fraction * (source.data[index + 1] - source.data[index])
+          values.push(Number.isFinite(value) ? value : null)
+        }
+        current.push({
+          key: `${channel.id}@${trace.path}:${trace.lap}`,
+          channel,
+          slot: 0,
+          label: `${channelTitle(channel)} ${other.name}${trace.lap ? ` L${trace.lap}` : ''}`,
+          color: trace.color,
+          data: values,
+        })
+      }
+    }
+    return current
+  }, [view, channels, comparison])
   const metas = live?.channels
 
   const latest = useRef({ view, series })

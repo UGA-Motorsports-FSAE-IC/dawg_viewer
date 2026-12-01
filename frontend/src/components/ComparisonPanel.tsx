@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { LogService } from '../../bindings/dawg_viewer/services'
 import type { Session as LibrarySession } from '../../bindings/dawg_viewer/internal/sessionlibrary/models'
 import type { Session } from '../data/session'
@@ -7,17 +7,20 @@ import { beaconCrossings, findGps } from '../analysis/track'
 import { sessionDistance, sessionLaps } from '../viewer/analysis'
 import { useSplits, useTrack } from '../state/analysis'
 import { openLog } from '../viewer/openLog'
-import { createViewSync } from '../plot/sync'
-import { mountPlot } from '../plot/mountPlot'
 import { load, save } from '../state/storage'
 import { toolbarButton } from '../ui'
 
-interface Trace {
+export interface Trace {
   path: string
   lap: number
   color: string
 }
 const COLORS = ['#f87171', '#60a5fa', '#34d399', '#fbbf24', '#c084fc']
+export interface ComparisonState {
+  traces: { trace: Trace; session: Session; start: number; end: number; axis: Float64Array }[]
+  alignment: 'time' | 'distance'
+  normalize: boolean
+}
 const valid = (value: unknown): value is Trace[] =>
   Array.isArray(value) &&
   value.every(
@@ -28,10 +31,12 @@ export function ComparisonPanel({
   base,
   laps,
   onClose,
+  onChange,
 }: {
   base: Session
   laps: Lap[]
   onClose: () => void
+  onChange: (state: ComparisonState) => void
 }) {
   const key = `comparison.${base.path}`
   const [traces, setTraces] = useState<Trace[]>(() =>
@@ -39,7 +44,6 @@ export function ComparisonPanel({
   )
   const [library, setLibrary] = useState<LibrarySession[]>([])
   const [loaded, setLoaded] = useState<Record<string, Session>>({ [base.path]: base })
-  const [channel, setChannel] = useState('')
   const [alignment, setAlignment] = useState<'time' | 'distance'>(() =>
     load(`${key}.axis`, 'time', (v): v is 'time' | 'distance' => v === 'time' || v === 'distance'),
   )
@@ -73,7 +77,6 @@ export function ComparisonPanel({
     },
     [base.path, laps, splits, track],
   )
-  const host = useRef<HTMLDivElement>(null)
   useEffect(() => {
     void LogService.Sessions(false).then(
       (items) => setLibrary(items ?? []),
@@ -86,6 +89,31 @@ export function ComparisonPanel({
   useEffect(() => {
     save(`${key}.axis`, alignment)
   }, [key, alignment])
+  const prepared = useMemo(
+    () =>
+      traces.flatMap((trace) => {
+        if (trace.path === base.path && trace.lap === 0) return []
+        const session = loaded[trace.path]
+        if (!session) return []
+        const lap = trace.lap
+          ? lapsFor(session).find((l) => l.kind === 'lap' && l.number === trace.lap)
+          : undefined
+        const start = lap?.start ?? 0
+        const end = lap?.end ?? session.time.length - 1
+        const axis =
+          alignment === 'distance'
+            ? sessionDistance(session, findGps(session.channels), track).distance
+            : session.time
+        return axis && end > start && (alignment === 'time' || lap)
+          ? [{ trace, session, start, end, axis }]
+          : []
+      }),
+    [traces, loaded, lapsFor, alignment, track, base.path],
+  )
+  useEffect(
+    () => onChange({ traces: prepared, alignment, normalize: track.normalize }),
+    [prepared, alignment, track.normalize, onChange],
+  )
   useEffect(() => {
     let active = true
     for (const trace of traces) {
@@ -103,75 +131,6 @@ export function ComparisonPanel({
       active = false
     }
   }, [base.path, loaded, traces])
-  const names = useMemo(() => {
-    const all = traces.map((trace) => loaded[trace.path]).filter((s): s is Session => !!s)
-    if (!all.length) return []
-    return all[0].channels
-      .filter((c) =>
-        all.every((s) =>
-          s.channels.some((other) => other.name === c.name && other.unit === c.unit),
-        ),
-      )
-      .map((c) => c.name)
-  }, [loaded, traces])
-  const selected = names.includes(channel) ? channel : names[0]
-  useEffect(() => {
-    const element = host.current
-    if (!element || !selected) return
-    const available = traces.flatMap((trace) => {
-      const session = loaded[trace.path]
-      const data = session?.channels.find((c) => c.name === selected)
-      if (!session || !data) return []
-      const choices = lapsFor(session)
-      const lap = trace.lap
-        ? choices.find((l) => l.kind === 'lap' && l.number === trace.lap)
-        : undefined
-      const start = lap?.start ?? 0
-      const end = lap?.end ?? session.time.length - 1
-      const axis =
-        alignment === 'distance'
-          ? sessionDistance(session, findGps(session.channels), track).distance
-          : session.time
-      if (!axis || (alignment === 'distance' && !lap) || end <= start) return []
-      return [{ trace, session, data, start, end, axis }]
-    })
-    if (!available.length) return
-    const duration = Math.max(...available.map(({ axis, start, end }) => axis[end] - axis[start]))
-    if (!(duration > 0)) return
-    const count = Math.min(5000, Math.max(2, Math.ceil(duration * 50)))
-    const x = Array.from({ length: count }, (_, i) => (duration * i) / (count - 1))
-    const columns = available.map(({ data, axis, start, end }) => {
-      const values: (number | null)[] = []
-      let index = start
-      for (const position of x) {
-        while (index < end && axis[index + 1] - axis[start] < position) index++
-        if (position > axis[end] - axis[start] || index >= end) {
-          values.push(null)
-          continue
-        }
-        const a = axis[index] - axis[start]
-        const b = axis[index + 1] - axis[start]
-        const fraction = b > a ? (position - a) / (b - a) : 0
-        const value = data.data[index] + fraction * (data.data[index + 1] - data.data[index])
-        values.push(Number.isFinite(value) ? value : null)
-      }
-      return values
-    })
-    const sync = createViewSync('comparison')
-    const plot = mountPlot(element, {
-      series: available.map(({ trace, session, data }) => ({
-        name: `${session.name}${trace.lap ? ` lap ${trace.lap}` : ''}`,
-        unit: data.unit,
-        color: trace.color,
-      })),
-      data: [x, ...columns],
-      sync,
-      bounds: () => [0, duration],
-      minSpan: 0.01,
-      onCursor: () => {},
-    })
-    return () => plot.destroy()
-  }, [alignment, base.path, lapsFor, loaded, selected, traces, track])
   const add = (path: string) =>
     setTraces((old) => [...old, { path, lap: 0, color: COLORS[old.length % COLORS.length] }])
   return (
@@ -191,16 +150,6 @@ export function ComparisonPanel({
             <option key={item.id} value={`library:${item.id}:${item.revision}`}>
               {item.name} · v{item.revision}
             </option>
-          ))}
-        </select>
-        <select
-          aria-label="Comparison channel"
-          value={selected ?? ''}
-          onChange={(e) => setChannel(e.target.value)}
-          className="bg-zinc-900"
-        >
-          {names.map((name) => (
-            <option key={name}>{name}</option>
           ))}
         </select>
         <select
@@ -261,11 +210,6 @@ export function ComparisonPanel({
           )
         })}
       </div>
-      {selected ? (
-        <div ref={host} className="h-56 w-full" />
-      ) : (
-        <p className="text-zinc-400">Select recordings with a shared channel.</p>
-      )}
     </section>
   )
 }

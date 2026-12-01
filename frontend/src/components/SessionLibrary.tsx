@@ -23,10 +23,20 @@ export function SessionLibrary({ onOpen, opening }: Props) {
   const [summary, setSummary] = useState('')
   const [showFiles, setShowFiles] = useState(false)
   const [files, setFiles] = useState<SourceFile[]>([])
+  const [status, setStatus] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
   const refresh = useCallback(async () => {
-    setSessions((await LogService.Sessions(deleted)) ?? [])
-    if (showFiles) setFiles((await LogService.LibraryFiles()) ?? [])
-  }, [deleted, showFiles])
+    const next = (await LogService.Sessions(deleted)) ?? []
+    let changed = JSON.stringify(sessions) !== JSON.stringify(next)
+    setSessions(changed ? next : sessions)
+    if (showFiles) {
+      const nextFiles = (await LogService.LibraryFiles()) ?? []
+      const filesChanged = JSON.stringify(files) !== JSON.stringify(nextFiles)
+      changed ||= filesChanged
+      setFiles(filesChanged ? nextFiles : files)
+    }
+    return changed
+  }, [deleted, showFiles, sessions, files])
   useEffect(() => {
     void LogService.Sessions(deleted).then(
       (items) => setSessions(items ?? []),
@@ -54,11 +64,24 @@ export function SessionLibrary({ onOpen, opening }: Props) {
     }
   }
   const pick = async () => LogService.PickFile()
-  const importFile = () =>
-    run(async () => {
+  const importFile = async () => {
+    setBusy(true)
+    setError('')
+    setStatus('')
+    try {
       const path = await pick()
-      if (path) await LogService.ImportSession(path)
-    })
+      if (!path) {
+        setStatus('File import cancelled')
+        return
+      }
+      await LogService.ImportSession(path)
+      await refresh()
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
   const replace = () =>
     run(async () => {
       const path = await pick()
@@ -79,24 +102,25 @@ export function SessionLibrary({ onOpen, opening }: Props) {
     <section className="flex min-h-0 flex-1 flex-col border-b border-zinc-800 px-3 py-2 text-xs">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="mr-auto text-sm font-medium">Session library</h2>
-        <button className={toolbarButton} onClick={() => setShowFiles(false)}>
-          Sessions
-        </button>
         <button
           className={toolbarButton}
           onClick={() => {
-            setShowFiles(true)
-            void LogService.LibraryFiles().then(
-              (items) => setFiles(items ?? []),
-              (e: unknown) => setError(String(e)),
-            )
+            setShowFiles(!showFiles)
+            setSelected('')
+            setHistory([])
+            if (!showFiles)
+              void LogService.LibraryFiles().then(
+                (items) => setFiles(items ?? []),
+                (e: unknown) => setError(String(e)),
+              )
           }}
+          aria-pressed={showFiles}
         >
-          Files
+          {showFiles ? 'Show sessions' : 'Show files'}
         </button>
         <input
-          aria-label="Filter sessions"
-          placeholder="Filter sessions"
+          aria-label={showFiles ? 'Filter files' : 'Filter sessions'}
+          placeholder={showFiles ? 'Filter files' : 'Filter sessions'}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1"
@@ -104,18 +128,53 @@ export function SessionLibrary({ onOpen, opening }: Props) {
         <button className={toolbarButton} disabled={busy} onClick={importFile}>
           Import file…
         </button>
-        <button className={toolbarButton} disabled={busy} onClick={() => setDeleted(!deleted)}>
-          {deleted ? 'Sessions' : 'Trash'}
-        </button>
+        {!showFiles && (
+          <div
+            className="flex rounded border border-zinc-700"
+            role="group"
+            aria-label="Session list"
+          >
+            {([false, true] as const).map((item) => (
+              <button
+                key={String(item)}
+                type="button"
+                className={`${toolbarButton} ${deleted === item ? 'bg-zinc-700 text-white' : ''}`}
+                disabled={busy}
+                aria-pressed={deleted === item}
+                onClick={() => {
+                  setDeleted(item)
+                  setSelected('')
+                  setHistory([])
+                }}
+              >
+                {item ? 'Trash' : 'Sessions'}
+              </button>
+            ))}
+          </div>
+        )}
         <button
           className={toolbarButton}
-          disabled={busy}
-          onClick={() => void refresh().catch((e: unknown) => setError(String(e)))}
+          disabled={busy || refreshing}
+          onClick={() => {
+            setRefreshing(true)
+            setStatus('Refreshing…')
+            void refresh()
+              .then(
+                (changed) => setStatus(changed ? 'Updated' : 'Up to date'),
+                (e: unknown) => setError(String(e)),
+              )
+              .finally(() => setRefreshing(false))
+          }}
         >
-          Refresh
+          {refreshing ? '⟳ Refreshing…' : 'Refresh'}
         </button>
       </div>
       {error && <p className="text-red-300">{error}</p>}
+      {status && (
+        <p className="text-zinc-400" role="status">
+          {status}
+        </p>
+      )}
       <div className="mt-2 min-h-0 flex-1 overflow-y-auto">
         {showFiles &&
           files
