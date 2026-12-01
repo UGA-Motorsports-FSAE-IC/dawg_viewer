@@ -17,6 +17,8 @@ export type {
     ProfileSummary,
     RemoteLog,
     SavedTrack,
+    SessionComparison,
+    SessionSummary,
     Stock,
     TrackSearch,
     ViewerChannel,

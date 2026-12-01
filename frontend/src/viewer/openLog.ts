@@ -4,7 +4,10 @@ import { sessionFromColumns } from '../data/columns'
 import { info } from '../live/connection'
 
 export async function openLog(path: string): Promise<Session> {
-  const log = await LogService.Load(path)
+  const match = /^library:([^:]+)(?::([0-9]+))?$/.exec(path)
+  const log = match
+    ? await LogService.OpenSession(match[1], Number(match[2] ?? 0))
+    : await LogService.Load(path)
   if (!log) throw new Error(`Couldn't read ${path}`)
 
   const res = await fetch(log.dataUrl)
@@ -16,7 +19,9 @@ export async function openLog(path: string): Promise<Session> {
     throw new Error(`The data for ${log.name} arrived incomplete`)
   }
 
-  return sessionFromColumns(buf, rows, channelsIn, log, info.get()?.channels ?? {})
+  const session = sessionFromColumns(buf, rows, channelsIn, log, info.get()?.channels ?? {})
+  if (match) session.path = path
+  return session
 }
 
 export async function pickAndOpenLog(): Promise<Session | null> {

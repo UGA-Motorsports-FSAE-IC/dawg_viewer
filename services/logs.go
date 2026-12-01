@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,6 +20,7 @@ import (
 	"dawg_viewer/internal/fileserver"
 	"dawg_viewer/internal/logdata"
 	"dawg_viewer/internal/logfile"
+	"dawg_viewer/internal/sessionlibrary"
 )
 
 const EventLogProgress = "logs:progress"
@@ -81,7 +83,10 @@ func (t deviceTarget) options() logfile.Options {
 }
 
 type LogService struct {
-	live *LiveService
+	live        *LiveService
+	library     *sessionlibrary.Library
+	libraryErr  error
+	libraryOnce sync.Once
 
 	mu       sync.Mutex
 	serverOn *deviceTarget
@@ -94,7 +99,239 @@ func NewLogService(live *LiveService) *LogService {
 
 func (s *LogService) ServiceShutdown() error {
 	s.data.Clear()
+	if s.library != nil {
+		_ = s.library.Close()
+	}
 	return s.FinishRemote()
+}
+
+func (s *LogService) sessionLibrary() (*sessionlibrary.Library, error) {
+	s.libraryOnce.Do(func() {
+		dir, err := config.Locate(s.live.override)
+		if err != nil {
+			s.libraryErr = err
+			return
+		}
+		s.library, s.libraryErr = sessionlibrary.Open(filepath.Join(dir.Path, "library"))
+	})
+	if s.libraryErr != nil {
+		return nil, s.libraryErr
+	}
+	return s.library, nil
+}
+
+func (s *LogService) Sessions(deleted bool) ([]sessionlibrary.Session, error) {
+	l, err := s.sessionLibrary()
+	if err != nil {
+		return nil, err
+	}
+	return l.List(context.Background(), deleted)
+}
+
+func (s *LogService) SessionHistory(id string) ([]sessionlibrary.Revision, error) {
+	l, err := s.sessionLibrary()
+	if err != nil {
+		return nil, err
+	}
+	return l.History(context.Background(), id)
+}
+
+func (s *LogService) ImportSession(path string) (sessionlibrary.Session, error) {
+	return s.importSession(path, "local", path)
+}
+
+func (s *LogService) importSession(path, source, origin string) (sessionlibrary.Session, error) {
+	l, err := s.sessionLibrary()
+	if err != nil {
+		return sessionlibrary.Session{}, err
+	}
+	if _, _, err = logfile.Load(path, logfile.Options{}); err != nil {
+		return sessionlibrary.Session{}, err
+	}
+	return l.Import(context.Background(), path, source, origin)
+}
+
+func (s *LogService) ReplaceSession(id, path string) (sessionlibrary.Session, error) {
+	l, err := s.sessionLibrary()
+	if err != nil {
+		return sessionlibrary.Session{}, err
+	}
+	if _, _, err = logfile.Load(path, logfile.Options{}); err != nil {
+		return sessionlibrary.Session{}, err
+	}
+	return l.Replace(context.Background(), id, path, "local", path)
+}
+
+func (s *LogService) OpenSession(id string, revision int) (*ViewerLog, error) {
+	l, err := s.sessionLibrary()
+	if err != nil {
+		return nil, err
+	}
+	path, err := l.Path(context.Background(), id, revision)
+	if err != nil {
+		return nil, err
+	}
+	return s.Load(path)
+}
+
+func (s *LogService) RenameSession(id, name string) error {
+	l, err := s.sessionLibrary()
+	if err != nil {
+		return err
+	}
+	return l.Rename(context.Background(), id, name)
+}
+func (s *LogService) TrashSession(id string) error {
+	l, err := s.sessionLibrary()
+	if err != nil {
+		return err
+	}
+	return l.Trash(context.Background(), id)
+}
+func (s *LogService) RestoreSession(id string) error {
+	l, err := s.sessionLibrary()
+	if err != nil {
+		return err
+	}
+	return l.Restore(context.Background(), id)
+}
+func (s *LogService) SelectSessionRevision(id string, revision int) error {
+	l, err := s.sessionLibrary()
+	if err != nil {
+		return err
+	}
+	return l.SelectRevision(context.Background(), id, revision)
+}
+
+type SessionSummary struct {
+	ID       string   `json:"id"`
+	Rows     int      `json:"rows"`
+	Duration float64  `json:"duration"`
+	Channels []string `json:"channels"`
+}
+
+type SessionComparison struct {
+	Left           SessionSummary `json:"left"`
+	Right          SessionSummary `json:"right"`
+	SharedChannels []string       `json:"sharedChannels"`
+}
+
+func (s *LogService) CompareSessions(leftID, rightID string) (SessionComparison, error) {
+	left, err := s.InspectSession(leftID)
+	if err != nil {
+		return SessionComparison{}, err
+	}
+	right, err := s.InspectSession(rightID)
+	if err != nil {
+		return SessionComparison{}, err
+	}
+	available := map[string]bool{}
+	for _, name := range right.Channels {
+		available[name] = true
+	}
+	out := SessionComparison{Left: left, Right: right, SharedChannels: []string{}}
+	for _, name := range left.Channels {
+		if available[name] {
+			out.SharedChannels = append(out.SharedChannels, name)
+		}
+	}
+	return out, nil
+}
+
+func (s *LogService) InspectSession(id string) (SessionSummary, error) {
+	l, err := s.sessionLibrary()
+	if err != nil {
+		return SessionSummary{}, err
+	}
+	path, err := l.Path(context.Background(), id, 0)
+	if err != nil {
+		return SessionSummary{}, err
+	}
+	t, _, err := logfile.Load(path, logfile.Options{})
+	if err != nil {
+		return SessionSummary{}, err
+	}
+	out := SessionSummary{ID: id, Rows: len(t.TimeMS), Channels: t.Columns}
+	if out.Rows > 1 {
+		out.Duration = (t.TimeMS[out.Rows-1] - t.TimeMS[0]) / 1000
+	}
+	return out, nil
+}
+
+// MergeSessions appends recordings in the order supplied and records their IDs as provenance.
+func (s *LogService) MergeSessions(ids []string) (sessionlibrary.Session, error) {
+	if len(ids) < 2 {
+		return sessionlibrary.Session{}, errors.New("select at least two sessions")
+	}
+	l, err := s.sessionLibrary()
+	if err != nil {
+		return sessionlibrary.Session{}, err
+	}
+	var tables []*logfile.Table
+	names := map[string]string{}
+	for _, id := range ids {
+		path, e := l.Path(context.Background(), id, 0)
+		if e != nil {
+			return sessionlibrary.Session{}, e
+		}
+		t, _, e := logfile.Load(path, logfile.Options{})
+		if e != nil {
+			return sessionlibrary.Session{}, e
+		}
+		if len(t.TimeMS) == 0 {
+			return sessionlibrary.Session{}, fmt.Errorf("session %s is empty", id)
+		}
+		for i, name := range t.Columns {
+			if unit, ok := names[name]; ok && unit != t.Units[i] {
+				return sessionlibrary.Session{}, fmt.Errorf("channel %s has conflicting units", name)
+			}
+			names[name] = t.Units[i]
+		}
+		tables = append(tables, t)
+	}
+	columns := make([]string, 0, len(names))
+	for name := range names {
+		columns = append(columns, name)
+	}
+	sort.Strings(columns)
+	merged := &logfile.Table{Columns: columns}
+	for _, name := range columns {
+		merged.Units = append(merged.Units, names[name])
+		merged.Precise = append(merged.Precise, true)
+		merged.Values = append(merged.Values, []float64{})
+	}
+	end := 0.0
+	for _, t := range tables {
+		first := t.TimeMS[0]
+		indices := map[string]int{}
+		for i, name := range t.Columns {
+			indices[name] = i
+		}
+		for row, ts := range t.TimeMS {
+			merged.TimeMS = append(merged.TimeMS, end+ts-first)
+			for c, name := range columns {
+				value := math.NaN()
+				if i, ok := indices[name]; ok {
+					value = t.Values[i][row]
+				}
+				merged.Values[c] = append(merged.Values[c], value)
+			}
+		}
+		end = merged.TimeMS[len(merged.TimeMS)-1] + 1
+	}
+	file, err := os.CreateTemp("", "dawg-merge-*.csv")
+	if err != nil {
+		return sessionlibrary.Session{}, err
+	}
+	defer os.Remove(file.Name())
+	if err = logfile.WriteTableCSV(file, merged); err != nil {
+		file.Close()
+		return sessionlibrary.Session{}, err
+	}
+	if err = file.Close(); err != nil {
+		return sessionlibrary.Session{}, err
+	}
+	return l.Import(context.Background(), file.Name(), "merge", strings.Join(ids, ","))
 }
 
 func (s *LogService) fileServerTarget() (deviceTarget, *config.FileServer, error) {
@@ -186,6 +423,11 @@ func (s *LogService) Download(names []string) ([]LocalLog, error) {
 			report("downloading", "")
 		})
 		if err != nil {
+			failed = append(failed, name)
+			report("error", err.Error())
+			continue
+		}
+		if _, err := s.importSession(dst, "logger", name); err != nil {
 			failed = append(failed, name)
 			report("error", err.Error())
 			continue

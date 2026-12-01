@@ -16,6 +16,12 @@ Only one application can listen on the telemetry port at a time. Close the previ
 
 ## Open and analyze a log
 
+### Session library
+
+The Logs tab has a local session library. Choose **Import file…** to copy a `.bin`, `.csv`, `.tsv`, or `.txt` recording into the library. Recordings downloaded from the logger are imported automatically. Double-click a session to open its current revision in the Viewer. Select a session to inspect its channels and duration, rename it, replace its recording, or open an older revision from History. Replacement keeps the previous revision available. **Remove** moves a session to Trash, where it can be restored.
+
+Select two sessions with their checkboxes and choose **Compare selected** to see duration and shared channels. Select two or more and choose **Merge selected in selection order** to append their recordings into a new session. The merge places each input after the previous one with a 1 ms boundary and fills channels absent from an input with missing values. It rejects conflicting units. Imported files are copied into the app's config folder under `library/assets`, and the catalog is `library/sessions.db`. Keep both the catalog and assets when backing up or moving the library.
+
 Open a local log from the Viewer or download one from the logger in the Logs tab. The Viewer supports worksheets containing time plots, XY plots, histograms, track maps, spectrum panels, and analysis tools.
 
 - Add channels to the active panel from the channel list. Use worksheets to organize panels; premade sheets create Driver, Engine, and Chassis views.

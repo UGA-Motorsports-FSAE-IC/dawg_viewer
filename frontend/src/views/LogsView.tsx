@@ -3,6 +3,7 @@ import { Events } from '@wailsio/runtime'
 import { LogService } from '../../bindings/dawg_viewer/services'
 import type { LocalLog, LogProgress, RemoteLog } from '../../bindings/dawg_viewer/services/models'
 import { toolbarButton } from '../ui'
+import { SessionLibrary } from '../components/SessionLibrary'
 
 interface Props {
   onOpen: (path: string) => void
@@ -123,6 +124,7 @@ export function LogsView({ onOpen, opening = false }: Props) {
 
   return (
     <div className="flex h-full flex-col">
+      <SessionLibrary onOpen={onOpen} opening={opening} />
       <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800 px-3 py-1.5 text-xs">
         <span className="text-zinc-500">Logs folder</span>
         <span className="truncate text-zinc-300" title={folder}>

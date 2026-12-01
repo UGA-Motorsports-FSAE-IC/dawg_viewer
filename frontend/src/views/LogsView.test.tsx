@@ -15,6 +15,8 @@ vi.mock('../../bindings/dawg_viewer/services', () => ({
     Download: vi.fn(),
     FinishRemote: vi.fn(),
     ConvertLocal: vi.fn(),
+    Sessions: vi.fn(),
+    SessionHistory: vi.fn(),
   },
 }))
 
@@ -40,6 +42,8 @@ beforeEach(() => {
   vi.mocked(LogService.Download).mockResolvedValue([])
   vi.mocked(LogService.FinishRemote).mockResolvedValue(undefined)
   vi.mocked(LogService.ConvertLocal).mockResolvedValue(local)
+  vi.mocked(LogService.Sessions).mockResolvedValue([])
+  vi.mocked(LogService.SessionHistory).mockResolvedValue([])
 })
 
 describe('LogsView', () => {

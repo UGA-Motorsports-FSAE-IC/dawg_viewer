@@ -7,7 +7,15 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as sessionlibrary$0 from "../internal/sessionlibrary/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
+
+export function CompareSessions(leftID: string, rightID: string): $CancellablePromise<$models.SessionComparison> {
+    return $Call.ByID(707562943, leftID, rightID);
+}
 
 export function ConvertLocal(path: string): $CancellablePromise<$models.LocalLog> {
     return $Call.ByID(4287185333, path);
@@ -19,6 +27,14 @@ export function Download(names: string[] | null): $CancellablePromise<$models.Lo
 
 export function FinishRemote(): $CancellablePromise<void> {
     return $Call.ByID(3562825434);
+}
+
+export function ImportSession(path: string): $CancellablePromise<sessionlibrary$0.Session> {
+    return $Call.ByID(2738619150, path);
+}
+
+export function InspectSession(id: string): $CancellablePromise<$models.SessionSummary> {
+    return $Call.ByID(3202861871, id);
 }
 
 export function Load(path: string): $CancellablePromise<$models.ViewerLog | null> {
@@ -33,8 +49,19 @@ export function LogsFolder(): $CancellablePromise<string> {
     return $Call.ByID(3087631844);
 }
 
+/**
+ * MergeSessions appends recordings in the order supplied and records their IDs as provenance.
+ */
+export function MergeSessions(ids: string[] | null): $CancellablePromise<sessionlibrary$0.Session> {
+    return $Call.ByID(2488578352, ids);
+}
+
 export function OpenLogsFolder(): $CancellablePromise<void> {
     return $Call.ByID(1303088960);
+}
+
+export function OpenSession(id: string, revision: number): $CancellablePromise<$models.ViewerLog | null> {
+    return $Call.ByID(2222930729, id, revision);
 }
 
 export function PickFile(): $CancellablePromise<string> {
@@ -43,4 +70,32 @@ export function PickFile(): $CancellablePromise<string> {
 
 export function RemoteLogs(): $CancellablePromise<$models.RemoteLog[] | null> {
     return $Call.ByID(519758722);
+}
+
+export function RenameSession(id: string, name: string): $CancellablePromise<void> {
+    return $Call.ByID(346544747, id, name);
+}
+
+export function ReplaceSession(id: string, path: string): $CancellablePromise<sessionlibrary$0.Session> {
+    return $Call.ByID(3291932511, id, path);
+}
+
+export function RestoreSession(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1677382317, id);
+}
+
+export function SelectSessionRevision(id: string, revision: number): $CancellablePromise<void> {
+    return $Call.ByID(4107519360, id, revision);
+}
+
+export function SessionHistory(id: string): $CancellablePromise<sessionlibrary$0.Revision[] | null> {
+    return $Call.ByID(127787015, id);
+}
+
+export function Sessions(deleted: boolean): $CancellablePromise<sessionlibrary$0.Session[] | null> {
+    return $Call.ByID(3878265642, deleted);
+}
+
+export function TrashSession(id: string): $CancellablePromise<void> {
+    return $Call.ByID(814040345, id);
 }

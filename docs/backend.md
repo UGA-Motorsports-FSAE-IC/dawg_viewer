@@ -39,6 +39,8 @@ names: `live:frame`, `live:status`, `live:channels`; they're registered with
 
 `LogService` backs the Logs tab and the Viewer tab:
 
+- The local session library in `internal/sessionlibrary` stores session metadata and revision history in SQLite under `<config>/library/sessions.db`. Original recording bytes are copied to `library/assets`. `ImportSession`, `ReplaceSession`, `Sessions`, `SessionHistory`, `OpenSession`, `TrashSession`, `RestoreSession`, `SelectSessionRevision`, `InspectSession`, `CompareSessions`, and `MergeSessions` expose the library to the Logs tab. A merge appends normalized tables into a new CSV and records input session IDs in its origin field. The Viewer still receives columns through `Load` and the one-time data URL.
+
 - `RemoteLogs` sends the profile's `fileserver.enable` command (once per
   device), then lists `.bin` and `.csv` files. It retries the listing for a few seconds
   because the logger's HTTP server takes a moment to start.
