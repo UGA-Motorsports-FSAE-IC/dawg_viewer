@@ -96,7 +96,11 @@ export function persisted<T>(key: string, initial: T, valid: (v: unknown) => v i
 }
 
 export function download(filename: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+  const url = URL.createObjectURL(
+    new Blob([text], {
+      type: filename.endsWith('.csv') ? 'text/csv;charset=utf-8' : 'application/json',
+    }),
+  )
   const a = document.createElement('a')
   a.href = url
   a.download = filename

@@ -4,7 +4,7 @@ const isMac = /mac/i.test(globalThis.navigator?.userAgent ?? '')
 export const MOD_LABEL = isMac ? '⌘' : 'Ctrl'
 
 export const SHORTCUTS: [keys: string, does: string][] = [
-  [`${MOD_LABEL}+1 … ${MOD_LABEL}+6`, 'Live, Logs, Viewer, Sim, Car, Settings'],
+  [`${MOD_LABEL}+1 … ${MOD_LABEL}+7`, 'Live, Logs, Viewer, Sim, Car, Maintenance, Settings'],
   [`${MOD_LABEL}+O`, 'Open a log'],
   ['/', 'Filter channels, or logs on the Logs tab'],
   ['R', 'Viewer: reset zoom. Live: back to the newest data'],

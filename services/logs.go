@@ -88,22 +88,24 @@ type LogService struct {
 	libraryErr  error
 	libraryOnce sync.Once
 
-	mu         sync.Mutex
-	serverOn   *deviceTarget
-	data       logdata.Store
-	scanMu     sync.Mutex
-	scanCancel context.CancelFunc
-	scanWG     sync.WaitGroup
+	mu              sync.Mutex
+	serverOn        *deviceTarget
+	data            logdata.Store
+	scanMu          sync.Mutex
+	scanCancel      context.CancelFunc
+	scanWG          sync.WaitGroup
+	maintenanceWake chan struct{}
 }
 
 func NewLogService(live *LiveService) *LogService {
-	return &LogService{live: live}
+	return &LogService{live: live, maintenanceWake: make(chan struct{}, 1)}
 }
 
 func (s *LogService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	scanCtx, cancel := context.WithCancel(ctx)
 	s.scanCancel = cancel
-	s.scanWG.Add(1)
+	s.scanWG.Add(2)
+	go s.maintenanceWorker(scanCtx)
 	go func() {
 		defer s.scanWG.Done()
 		ticker := time.NewTicker(15 * time.Second)
@@ -112,6 +114,7 @@ func (s *LogService) ServiceStartup(ctx context.Context, _ application.ServiceOp
 			if err := s.SyncLogsFolder(); err != nil {
 				log.Printf("session library scan: %v", err)
 			}
+			s.wakeMaintenance()
 			select {
 			case <-scanCtx.Done():
 				return
@@ -186,8 +189,9 @@ func (s *LogService) SyncLogsFolder() error {
 	if err != nil {
 		return err
 	}
+	recording := s.live.Status().Recording
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".csv") {
+		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".csv") || strings.EqualFold(filepath.Join(folder, entry.Name()), recording) {
 			continue
 		}
 		path := filepath.Join(folder, entry.Name())

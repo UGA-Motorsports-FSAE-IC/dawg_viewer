@@ -14,14 +14,17 @@ import { openLog, pickAndOpenLog } from './viewer/openLog'
 import { LiveView } from './views/LiveView'
 import { SettingsView } from './views/SettingsView'
 import { loadLiveLayoutMode, saveLiveLayoutMode, type LiveLayoutMode } from './settings/liveLayout'
+import type { Meter } from './maintenance/LiveMeter'
 
+const LiveMeter = lazy(() => import('./maintenance/LiveMeter'))
+const MaintenanceView = lazy(() => import('./maintenance/MaintenanceView'))
 const CarView = lazy(() => import('./views/CarView').then((m) => ({ default: m.CarView })))
 const LogsView = lazy(() => import('./views/LogsView').then((m) => ({ default: m.LogsView })))
 const SimView = lazy(() => import('./views/SimView').then((m) => ({ default: m.SimView })))
 const ViewerView = lazy(() => import('./views/ViewerView').then((m) => ({ default: m.ViewerView })))
 const loadingView = <p className="p-3 text-sm text-zinc-400">Loading view...</p>
 
-type Tab = 'live' | 'logs' | 'viewer' | 'sim' | 'car' | 'settings'
+type Tab = 'live' | 'logs' | 'viewer' | 'sim' | 'car' | 'maintenance' | 'settings'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'live', label: 'Live' },
@@ -29,6 +32,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'viewer', label: 'Viewer' },
   { id: 'sim', label: 'Sim' },
   { id: 'car', label: 'Car' },
+  { id: 'maintenance', label: 'Maintenance' },
   { id: 'settings', label: 'Settings' },
 ]
 
@@ -52,6 +56,7 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [setups, setSetups] = useState<Preset[] | 'manage' | null>(null)
+  const [meter, setMeter] = useState<Meter | null>(null)
   const [watching, setWatching] = useState(false)
   const [waitingLive, setWaitingLive] = useState(false)
   const [helping, setHelping] = useState(false)
@@ -238,6 +243,11 @@ function App() {
           {version && <span className="text-xs text-zinc-600">v{version}</span>}
         </span>
       </nav>
+      {meter && (
+        <Suspense fallback={null}>
+          <LiveMeter meter={meter} shown={tab === 'live'} stop={() => setMeter(null)} />
+        </Suspense>
+      )}
       <div className={`min-h-0 min-w-0 flex-1 overflow-hidden ${tab === 'live' ? '' : 'hidden'}`}>
         <LiveView layoutMode={liveLayoutMode} shown={tab === 'live'} />
       </div>
@@ -308,6 +318,18 @@ function App() {
             <CarView />
           </Suspense>
         </div>
+      )}
+      {tab === 'maintenance' && (
+        <Suspense fallback={loadingView}>
+          <MaintenanceView
+            opening={loading}
+            onOpen={(path, maintenance) =>
+              void load(async () => ({ ...(await openLog(path)), maintenance }))
+            }
+            meter={meter}
+            setMeter={setMeter}
+          />
+        </Suspense>
       )}
       {tab === 'settings' && (
         <div className="min-h-0 min-w-0 flex-1 overflow-hidden">

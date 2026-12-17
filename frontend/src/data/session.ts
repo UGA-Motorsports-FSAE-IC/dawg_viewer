@@ -24,6 +24,7 @@ export interface Session {
   byId: Map<string, Channel>
   simulated?: boolean
   fixedLaps?: number[]
+  maintenance?: { focus?: number; markers: number[] }
 }
 
 export const CHANNEL_COLORS = [

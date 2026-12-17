@@ -3,10 +3,11 @@
 React + TypeScript + Tailwind, built with Vite, plots drawn with uPlot.
 
 ```
-src/App.tsx        tabs (Live / Logs / Viewer / Sim / Car / Settings)
+src/App.tsx        tabs (Live / Logs / Viewer / Sim / Car / Maintenance / Settings)
 src/live/          live view: connection, store, follow mode, plots, status bar
 src/views/         LiveView, LogsView, ViewerView, SimView, CarView, SettingsView
 src/viewer/        pure session analysis plus focused React controllers
+src/maintenance/   usage attribution, schedules, inspections and maintenance forms
 src/analysis/      pure numerical stages; analysis/sim/ is the vehicle simulation
 src/sim/           the Sim tab's pages
 src/plot/          uPlot wrapper and shared plot view state
@@ -14,6 +15,8 @@ src/components/    channel list and viewer plot panel
 src/state/         persistence, analysis settings, workbook/layout reducers, panel metadata
 src/data/          session types, zero-copy column construction, calibration and sensor data
 ```
+
+Maintenance loads on first use. `model.ts` filters active recordings, applies installation windows and service resets, and evaluates the schedules. `changes.ts` builds a single edit for each form submission, including both sides of a swap. The view polls for pending calculations and pauses refresh while editing. Opening an event passes the revision and relative event times to the Viewer. The optional Live estimate listens to frames only while armed and has no database write path.
 
 Settings provides a Live plot layout choice. Default keeps the vertical stack;
 Bento places Live plots and the optional track map in a two-column grid.

@@ -66,10 +66,27 @@ func LoadCSV(r io.Reader, opts Options) (*Table, Source, error) {
 }
 
 func loadCSV(r io.Reader, opts Options, data []byte) (*Table, Source, error) {
+	header, blocks, decimal, err := csvInput(r, data)
+	if err != nil {
+		return nil, "", err
+	}
+	if isLong(header) {
+		log, err := readLong(blocks)
+		if err != nil {
+			return nil, SourceLong, err
+		}
+		t, err := Normalize(log, opts)
+		return t, SourceLong, err
+	}
+	t, err := loadWide(blocks, header, decimal, true)
+	return t, SourceWide, err
+}
+
+func csvInput(r io.Reader, data []byte) ([]string, []csvBlock, bool, error) {
 	br := bufio.NewReader(r)
 	first, err := br.Peek(4096)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, bufio.ErrBufferFull) {
-		return nil, "", err
+		return nil, nil, false, err
 	}
 	line, _, _ := strings.Cut(string(first), "\n")
 
@@ -80,22 +97,16 @@ func loadCSV(r io.Reader, opts Options, data []byte) (*Table, Source, error) {
 
 	header, err := cr.Read()
 	if err != nil {
-		return nil, "", fmt.Errorf("reading header: %w", err)
+		return nil, nil, false, fmt.Errorf("reading header: %w", err)
 	}
 	for i := range header {
 		header[i] = strings.TrimSpace(strings.TrimPrefix(header[i], "\uFEFF"))
 	}
 	if len(header) < 2 {
-		return nil, "", errors.New("expected a time column and at least one data column")
+		return nil, nil, false, errors.New("expected a time column and at least one data column")
 	}
 
-	blocks := csvBlocks(cr, data, len(header))
-	if isLong(header) {
-		t, err := loadLong(blocks, opts)
-		return t, SourceLong, err
-	}
-	t, err := loadWide(blocks, header, cr.Comma == ';')
-	return t, SourceWide, err
+	return header, csvBlocks(cr, data, len(header)), cr.Comma == ';', nil
 }
 
 func detectDelimiter(line string) rune {
@@ -113,7 +124,7 @@ func isLong(h []string) bool {
 		(strings.EqualFold(h[2], "signal") || strings.EqualFold(h[2], "signal_name")) && strings.EqualFold(h[3], "value")
 }
 
-func loadLong(blocks []csvBlock, opts Options) (*Table, error) {
+func readLong(blocks []csvBlock) (*Log, error) {
 	entries := make([]LogEntry, 0, blocks[len(blocks)-1].end)
 	parts, err := parseBlocks(blocks, func(b csvBlock) (*Log, error) {
 		return parseLong(b.read, entries[b.start:b.start:b.end])
@@ -134,7 +145,7 @@ func loadLong(blocks []csvBlock, opts Options) (*Table, error) {
 	if len(log.Entries) == 0 {
 		return nil, errors.New("no data rows")
 	}
-	return Normalize(log, opts)
+	return log, nil
 }
 
 func parseLong(read func() ([]string, error), entries []LogEntry) (*Log, error) {
@@ -192,6 +203,7 @@ type wideRows struct {
 	numeric []bool
 	units   []string
 	isoTime bool
+	unzoned bool
 }
 
 func parseWide(b csvBlock, times []float64, cols [][]float64, decimalComma bool) (wideRows, error) {
@@ -206,7 +218,7 @@ func parseWide(b csvBlock, times []float64, cols [][]float64, decimalComma bool)
 
 	numeric := make([]bool, len(cols))
 	var units []string
-	isoTime := false
+	isoTime, unzoned := false, false
 	for {
 		rec, err := b.read()
 		if err != nil {
@@ -225,6 +237,12 @@ func parseWide(b csvBlock, times []float64, cols [][]float64, decimalComma bool)
 			}
 			continue
 		}
+		if iso && !isoTime {
+			// The Viewer also accepts wall clocks with no zone. They give a
+			// duration but cannot establish the vehicle's absolute start time.
+			_, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(rec[0]))
+			unzoned = err != nil
+		}
 		isoTime = isoTime || iso
 		times = append(times, t)
 		for c := range cols {
@@ -238,10 +256,10 @@ func parseWide(b csvBlock, times []float64, cols [][]float64, decimalComma bool)
 			cols[c] = append(cols[c], v)
 		}
 	}
-	return wideRows{times, cols, numeric, units, isoTime}, nil
+	return wideRows{times, cols, numeric, units, isoTime, unzoned}, nil
 }
 
-func loadWide(blocks []csvBlock, header []string, decimalComma bool) (*Table, error) {
+func loadWide(blocks []csvBlock, header []string, decimalComma, fill bool) (*Table, error) {
 	names := uniqueNames(header)
 	rows := blocks[len(blocks)-1].end
 	times := make([]float64, 0, rows)
@@ -273,6 +291,7 @@ func loadWide(blocks []csvBlock, header []string, decimalComma bool) (*Table, er
 				units = part.units
 			}
 			isoTime = isoTime || part.isoTime
+			first.unzoned = first.unzoned || part.unzoned
 			times = append(times, part.times...)
 			for c, col := range part.cols {
 				cols[c] = append(cols[c], col...)
@@ -284,9 +303,12 @@ func loadWide(blocks []csvBlock, header []string, decimalComma bool) (*Table, er
 		return nil, errors.New("no rows with a readable time in the first column")
 	}
 
-	t := &Table{}
+	t := &Table{unzoned: first.unzoned}
 	var order []int
 	if distinct := countDistinct(times); distinct*100 < len(times) {
+		if !fill {
+			return nil, errors.New("time column cannot be used for maintenance")
+		}
 		order = make([]int, len(times))
 		t.TimeMS = make([]float64, len(times))
 		for i := range order {
@@ -306,6 +328,13 @@ func loadWide(blocks []csvBlock, header []string, decimalComma bool) (*Table, er
 		scale := 1000.0
 		if isoTime || epochMS || strings.Contains(strings.ToLower(header[0]), "ms") || timeUnit == "ms" {
 			scale = 1
+		}
+		if !fill {
+			for i := 1; i < len(keep); i++ {
+				if (times[keep[i-1]]-times[keep[i]])*scale > 2000 {
+					return nil, errors.New("recording clock moves backwards, check for a reset")
+				}
+			}
 		}
 		order = keep
 		sort.SliceStable(order, func(a, b int) bool { return times[order[a]] < times[order[b]] })
@@ -329,7 +358,9 @@ func loadWide(blocks []csvBlock, header []string, decimalComma bool) (*Table, er
 				vals[i] = cols[c][o]
 			}
 		}
-		fillGaps(vals)
+		if fill {
+			fillGaps(vals)
+		}
 		unit := ""
 		if c+1 < len(units) {
 			unit = strings.Clone(strings.TrimSpace(units[c+1]))

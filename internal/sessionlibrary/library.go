@@ -106,6 +106,10 @@ func Open(dir string) (*Library, error) {
 		db.Close()
 		return nil, err
 	}
+	if err = l.initMaintenance(); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return l, nil
 }
 

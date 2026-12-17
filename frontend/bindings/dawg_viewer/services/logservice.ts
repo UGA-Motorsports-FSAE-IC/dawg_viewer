@@ -7,6 +7,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as maintenance$0 from "../internal/maintenance/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as sessionlibrary$0 from "../internal/sessionlibrary/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -53,6 +56,18 @@ export function LogsFolder(): $CancellablePromise<string> {
     return $Call.ByID(3087631844);
 }
 
+export function Maintenance(): $CancellablePromise<maintenance$0.Snapshot> {
+    return $Call.ByID(2523993498);
+}
+
+export function MaintenanceHistory(): $CancellablePromise<maintenance$0.Change[] | null> {
+    return $Call.ByID(341132874);
+}
+
+export function MaintenanceVersion(version: number): $CancellablePromise<maintenance$0.Book> {
+    return $Call.ByID(2934010854, version);
+}
+
 export function OpenLogsFolder(): $CancellablePromise<void> {
     return $Call.ByID(1303088960);
 }
@@ -63,6 +78,10 @@ export function OpenSession(id: string, revision: number): $CancellablePromise<$
 
 export function PickFile(): $CancellablePromise<string> {
     return $Call.ByID(407358880);
+}
+
+export function RecalculateMaintenance(): $CancellablePromise<void> {
+    return $Call.ByID(3607074653);
 }
 
 export function RemoteLogs(): $CancellablePromise<$models.RemoteLog[] | null> {
@@ -79,6 +98,10 @@ export function ReplaceSession(id: string, path: string): $CancellablePromise<se
 
 export function RestoreSession(id: string): $CancellablePromise<void> {
     return $Call.ByID(1677382317, id);
+}
+
+export function SaveMaintenance(b: maintenance$0.Book, label: string): $CancellablePromise<void> {
+    return $Call.ByID(1922728945, b, label);
 }
 
 export function SelectSessionRevision(id: string, revision: number): $CancellablePromise<void> {

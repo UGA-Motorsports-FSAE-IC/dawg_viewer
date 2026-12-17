@@ -16,6 +16,7 @@ vi.mock('./testmode/testMode', () => ({
   TEST_LOG_PATH: 'test',
 }))
 vi.mock('./viewer/openLog', () => ({ openLog: vi.fn(), pickAndOpenLog: vi.fn() }))
+vi.mock('./maintenance/MaintenanceView', () => ({ default: () => <h1>Maintenance</h1> }))
 vi.mock('./views/LiveView', () => ({
   LiveView: ({ layoutMode }: { layoutMode: string }) => <div>Live dashboard: {layoutMode}</div>,
 }))
@@ -107,6 +108,8 @@ describe('App navigation', () => {
     const user = userEvent.setup()
     render(<App />)
     await user.keyboard('{Control>}6{/Control}')
+    expect(await screen.findByRole('heading', { name: 'Maintenance' })).toBeInTheDocument()
+    await user.keyboard('{Control>}7{/Control}')
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument()
     await user.keyboard('?')
     expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument()

@@ -8,17 +8,18 @@ interface Props {
   bounds: () => [number, number] | null
   subscribe?: (fn: () => void) => () => void
   markers?: BarMarker[]
+  eventTimes?: number[]
   minSpan?: number
 }
 
 const EDGE_PX = 7
 
-export function RangeBar({ sync, bounds, subscribe, markers, minSpan = 0 }: Props) {
+export function RangeBar({ sync, bounds, subscribe, markers, eventTimes, minSpan = 0 }: Props) {
   const trackRef = useRef<HTMLDivElement>(null)
   const thumbRef = useRef<HTMLDivElement>(null)
   const paintRef = useRef<(() => void) | null>(null)
   // New markers render unplaced; place them before the browser paints.
-  useLayoutEffect(() => paintRef.current?.(), [markers])
+  useLayoutEffect(() => paintRef.current?.(), [markers, eventTimes])
 
   useEffect(() => {
     const track = trackRef.current
@@ -159,6 +160,13 @@ export function RangeBar({ sync, bounds, subscribe, markers, minSpan = 0 }: Prop
         }`}
       >
         {/* Positions are set by placeMarks on every paint, since Live bounds move. */}
+        {eventTimes?.map((t, i) => (
+          <span
+            key={'event' + i}
+            data-mark={t}
+            className="pointer-events-none absolute top-0 hidden h-full w-0.5 bg-red-400"
+          />
+        ))}
         {markers?.map((m, i) => (
           <span
             key={i}

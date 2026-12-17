@@ -118,6 +118,28 @@ With a log open, the page also gives a **likely lap**. It takes the best timed l
 
 The simulation treats the car as a point with a speed-dependent grip limit, so it does not model transients, dampers, tire temperature or the driver. Read its numbers as what the car could do, and trust differences between two setups more than absolute times. It is only as good as the Car tab: a lap that does not line up with the real one usually means a value there is off.
 
+## Track maintenance
+
+Open **Maintenance** between **Car** and **Settings**. The sixth tab shortcut opens Maintenance and the seventh opens Settings.
+
+1. Choose **Add vehicle**. Select the device profile for raw logs and check the channel names, speed units and thresholds against the car. Leave automatic assignment off if you want to confirm every run.
+2. Open **Usage**, expand a recording and choose **Assign / exclude**. Select the car and enter the local date and time of the first sample. The choice belongs to that revision. With automatic assignment enabled, one vehicle gets past and future logs with an absolute timestamp or a Dawg Viewer UTC backup name. The import date never sets the start time.
+3. Under **Components**, add the part and select **Install** with its actual installation time. Give each occupied position a distinct name, such as Front left. Use **Remove / swap** to change parts at one timestamp. A part keeps its lifetime usage when it moves to another vehicle. **Correct dates** recalculates which portions of previous runs count.
+4. Choose **Add schedule** on the part. Enter limits in the units shown. The first limit reached makes the task due. For an inspection triggered by telemetry, enter a channel, direction, threshold and duration. You can also set a minimum RPM and cooldown. Choose **View event** to open the recording revision at the trigger in Viewer.
+5. After a service or rebuild, choose **Log work** and tick only the schedules completed. This resets their counters from the time entered. Use **Adjust usage** with a reason for an initial balance or correction. **History** lets you void or restore entries and export earlier versions.
+
+Use **Inspections** to make a checklist and record results for the selected vehicle. Failed items stay on the dashboard until you enter a resolution. A checklist result by itself does not reset service counters.
+
+### Reading usage
+
+Only the selected revision of each active library session contributes. The bundled sample and recognized UNO Q simulator backups stay out of totals. Exclude any other test recordings manually. Exact copies count once. If separate files overlap for the same vehicle, both wait for review. Correct their times or exclude the redundant one. Trashing a session removes its usage and restoring it brings its eligible usage back.
+
+Hours and distance use timestamps from the recording. A gap over two seconds or an invalid reading breaks the interval. Engine time starts at the configured RPM and stops below 80% of it. Distance uses the configured speed channel, falling back to the magnitude of `VelNorth` and `VelEast` when available. Unitless GPS velocity is interpreted as m/s. Heat cycles count a cold observation followed by a hot one, including across recordings. Laps require an increasing `Lap` counter or a manual adjustment. Calendar days run from installation or service, including time off the car.
+
+A dash means no measurement. **Partial** means less than 98% of the recorded time has usable samples for that counter. Check assignments and coverage before relying on a schedule. The **Start live estimate** button shows provisional engine time on Live. Only saved, finalized recordings contribute to the library totals.
+
+**CSV** exports component totals and costs. **Export JSON** includes the current maintenance records and usage reports. Back up the library database to preserve the original recordings and complete edit history.
+
 ## Test without a logger
 
 Choose **Test mode** in the app to start a simulated car and open a sample outing. Developers can also run `just simulate` from the repository; see the [development guide](development.md).

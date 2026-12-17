@@ -196,6 +196,21 @@ function LoadedLog({
     zoomTo,
     zoomLap,
   } = useViewerNavigation(base, laps, distance, track.normalize)
+  const maintenance = loaded.maintenance
+  const startTime = base.time[0] ?? 0
+  useEffect(() => {
+    if (maintenance?.focus === undefined || view.mode !== 'time') return
+    const t = startTime + maintenance.focus
+    sync.setRange({
+      min: Math.max(startTime, t - 5),
+      max: Math.min(base.time[base.time.length - 1], t + 5),
+    })
+    sync.pin(t)
+  }, [maintenance, sync, startTime, base.time, view.mode])
+  const eventTimes = useMemo(
+    () => (view.mode === 'time' ? maintenance?.markers.map((x) => x + startTime) : undefined),
+    [maintenance, startTime, view.mode],
+  )
 
   const listChannels = useMemo(
     () => (dView ? [...session.channels, analysis.timeSlip] : session.channels),
@@ -578,7 +593,13 @@ function LoadedLog({
               onClose={() => setMenu(null)}
             />
           )}
-          <RangeBar sync={sync} bounds={viewBounds} markers={view.markers} minSpan={view.minSpan} />
+          <RangeBar
+            sync={sync}
+            bounds={viewBounds}
+            markers={view.markers}
+            eventTimes={eventTimes}
+            minSpan={view.minSpan}
+          />
         </div>
         {showSide && (
           <Sidebar

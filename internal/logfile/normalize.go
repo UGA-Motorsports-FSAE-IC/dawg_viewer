@@ -39,6 +39,7 @@ func (o Options) hz() int {
 }
 
 type Table struct {
+	unzoned bool
 	Note    string
 	TimeMS  []float64
 	Columns []string

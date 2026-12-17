@@ -37,9 +37,12 @@ names: `live:frame`, `live:status`, `live:channels`; they're registered with
 - `target()` gives other services the selected profile, the device's address
   (from the live session, else the profile's `address`) and the logs folder.
 
-`LogService` backs the Logs tab and the Viewer tab:
+`LogService` backs Logs, Viewer and Maintenance.
 
 - The local session library in `internal/sessionlibrary` stores session metadata, revision history, source file references and original recording bytes in SQLite under `<config>/library/sessions.db`. `library/assets` retains a working copy. Folder reconciliation imports new finalized CSV files and tracks their physical paths. `ImportSession`, `ReplaceSession`, `Sessions`, `SessionHistory`, `OpenSession`, `TrashSession`, `RestoreSession`, `SelectSessionRevision`, and `InspectSession` expose the library. The Viewer receives columns through `Load` and the one-time data URL. Viewer comparison loads recordings separately and saves only trace selections.
+
+- The same database holds versioned maintenance records in `maintenance_revisions` and disposable reports in `maintenance_usage`. `SaveMaintenance` validates a complete edit and rejects stale versions in a transaction. `MaintenanceHistory` and `MaintenanceVersion` expose past edits. Each report references a session and revision. The query for `Maintenance` selects active revisions and their summaries without loading recording bytes.
+- A single background worker in `services/maintenance.go` processes missing reports after a folder scan, a maintenance edit or a request for pending data. Its cache key covers the asset, calculation version, vehicle, calibration profile, condition rules and relevant time boundaries. `RecalculateMaintenance` clears only reports. `internal/logfile.ReadMeasurements` reads the original samples without filling gaps or resampling. `internal/maintenance` integrates intervals and splits them at installation, removal and service times. See the [maintenance workflow](user-guide.md#track-maintenance).
 
 - `RemoteLogs` sends the profile's `fileserver.enable` command (once per
   device), then lists `.bin` and `.csv` files. It retries the listing for a few seconds
