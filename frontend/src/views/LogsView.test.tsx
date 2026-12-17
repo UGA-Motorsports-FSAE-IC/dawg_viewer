@@ -51,6 +51,9 @@ describe('LogsView', () => {
     const onOpen = vi.fn()
     const user = userEvent.setup()
     render(<LogsView onOpen={onOpen} />)
+    expect(LogService.Sessions).toHaveBeenCalledTimes(1)
+    expect(LogService.LocalLogs).not.toHaveBeenCalled()
+    expect(LogService.LogsFolder).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Files & logger' }))
 
     expect(await screen.findByText('run.bin')).toBeInTheDocument()

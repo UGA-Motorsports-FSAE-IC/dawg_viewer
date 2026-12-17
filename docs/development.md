@@ -48,6 +48,16 @@ files as `logfile.Encode`. See [device-protocol.md](device-protocol.md).
 
 `bindings/` is generated, so ESLint ignores it.
 
+### Log loading benchmarks
+
+Run `go test -p 1 -run '^$' -bench 'Benchmark(SampleLog|Load)$' -benchmem -count=3 ./internal/logfile ./services`
+to compare changes on the same machine. `BenchmarkLoad` reads five minutes of
+synthetic telemetry at 50 Hz across 60 channels. `BenchmarkSampleLog` measures
+configuration and first import into a new library, then separately measures
+reopening the sample by file path and by session ID. It stops when the service
+returns a data URL. Device connection, webview startup, transfer and rendering
+are outside the benchmark.
+
 ## CI and releases
 
 `.github/workflows/release.yml`:

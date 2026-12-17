@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"dawg_viewer/internal/logfile"
 )
 
 func TestFolderReconciliation(t *testing.T) {
@@ -137,5 +139,65 @@ func TestLoadReportsUnreadableFiles(t *testing.T) {
 	t.Cleanup(func() { _ = s.ServiceShutdown() })
 	if _, err := s.Load(path); err == nil {
 		t.Fatal("expected an error")
+	}
+}
+
+func TestLoadUsesSelectedRevisionAndStoredFormat(t *testing.T) {
+	s := NewLogService(NewLiveService(t.TempDir()))
+	t.Cleanup(func() { _ = s.ServiceShutdown() })
+	path := filepath.Join(t.TempDir(), "run.BIN")
+	store := func(n int) *ViewerLog {
+		t.Helper()
+		entries := make([]logfile.LogEntry, n)
+		for i := range entries {
+			entries[i] = logfile.LogEntry{TimeStampMS: uint32(i * 10), ID: 1, Value: float32(10 + i)}
+		}
+		if err := os.WriteFile(path, logfile.Encode(map[uint8]string{1: "RPM"}, entries), 0600); err != nil {
+			t.Fatal(err)
+		}
+		v, err := s.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	first := store(2)
+	id := strings.TrimPrefix(first.Path, "library:")
+	if err := s.RenameSession(id, "Outing.csv"); err != nil {
+		t.Fatal(err)
+	}
+	check := func(v *ViewerLog, key string, rows int) {
+		t.Helper()
+		if v.Name != "Outing.csv" || v.Path != key || v.Source != "bin" || v.Rows != rows || v.Note != "resampled to 100 Hz" {
+			t.Fatalf("unexpected recording: %+v", v)
+		}
+	}
+	check(store(3), first.Path, 3)
+	if err := s.SelectSessionRevision(id, 1); err != nil {
+		t.Fatal(err)
+	}
+	current, err := s.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(current, first.Path, 2)
+	other, err := s.OpenSession(id, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(other, first.Path+":2", 3)
+	summary, err := s.InspectSession(id)
+	if err != nil || summary.Rows != 2 || summary.Duration != 0.01 {
+		t.Fatalf("summary %+v: %v", summary, err)
+	}
+	history, err := s.SessionHistory(id)
+	if err != nil || len(history) != 2 {
+		t.Fatalf("history %+v: %v", history, err)
+	}
+	if err := s.TrashSession(id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Load(path); err == nil {
+		t.Fatal("opened a removed session")
 	}
 }

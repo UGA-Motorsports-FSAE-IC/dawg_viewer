@@ -74,6 +74,15 @@ afterEach(() => {
 })
 
 describe('session in the config folder', () => {
+  it('requests the session with the stock setup and restores it if stock is unavailable', async () => {
+    files.set('session.json', JSON.stringify({ dawgViewerSession: 1, lastLog: 'run.csv' }))
+    vi.mocked(LiveService.Stock).mockRejectedValueOnce(new Error('missing stock'))
+    const ready = startSession()
+    expect(LiveService.LoadSession).toHaveBeenCalledTimes(1)
+    await ready
+    expect(lastLog.get()).toBe('run.csv')
+  })
+
   it('moves what the app had into the folder the first time', async () => {
     updateTrack({ radius: 33 })
     lastLog.set('C:/logs/Run-1.csv')

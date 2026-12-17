@@ -51,10 +51,14 @@ names: `live:frame`, `live:status`, `live:channels`; they're registered with
 - `FinishRemote` sends `fileserver.disable`. While the file server is on the
   firmware stops logging and disables CAN, so this is called when the Logs
   tab closes and when the app shuts down.
-- `Load` reads a file with `logfile.Load`, using the selected profile's
-  renames, calibrations and `combine` list and `csv_rate_hz`. It returns only
-  metadata (name, rows, channel names and units, a note on how it was
-  processed) plus a one-time `dataUrl`. `internal/logdata.Store` retains the table
+- `Load` reads a new or changed file once. The library archives the same bytes
+  that `logfile.LoadBytes` parsed, and the Viewer gets the resulting table.
+  An unchanged or missing source opens the selected revision from SQLite.
+  `OpenSession` and `InspectSession` parse stored bytes directly using the
+  original extension, even if the session has been renamed. Viewer loads use
+  the selected profile's renames, calibrations, `combine` list and `csv_rate_hz`.
+  The service returns metadata (name, rows, channel names and units, and
+  a processing note) plus a one-time `dataUrl`. `internal/logdata.Store` retains the table
   and streams little-endian float64 columns (relative time in seconds, then each
   channel) when that URL is fetched. A 64 KiB scratch buffer replaces the former
   full-size encoded copy. The URL is consumed before streaming, so concurrent
@@ -255,6 +259,12 @@ rejected instead of exhausting memory.
 
 Calibrations are only applied to the first two, which hold raw logged values;
 a wide CSV such as `_Normalized.csv` has already been processed.
+
+For an unquoted CSV body in memory, the loader splits large inputs at line
+boundaries across up to four workers. Workers fill separate ranges and the
+loader merges them in file order before sorting or interpolation. For long CSVs,
+this keeps the last reading at a duplicate timestamp. Quoted input and streaming readers
+use Go's CSV reader so a quoted field can span lines.
 
 Wide CSVs are read leniently because the Archive holds several layouts:
 

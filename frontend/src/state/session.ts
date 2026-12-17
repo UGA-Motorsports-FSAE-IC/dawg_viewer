@@ -162,8 +162,7 @@ const asSetup = (v: unknown): Setup | null => {
   }
 }
 
-export async function startSession() {
-  if (ready) return
+async function loadStock() {
   try {
     const stock = await LiveService.Stock()
     setStockSetup(stock.setup ? JSON.parse(stock.setup) : null)
@@ -172,9 +171,15 @@ export async function startSession() {
     setStockSetup(null)
     sample = ''
   }
+}
+
+export async function startSession() {
+  if (ready) return
+  const stock = loadStock()
   let hadSession = false
   try {
     const text = await LiveService.LoadSession()
+    await stock
     hadSession = text !== ''
     const found: unknown = text ? JSON.parse(text) : null
     if (isObject(found) && found.dawgViewerSession === 1) {
@@ -201,6 +206,7 @@ export async function startSession() {
       if (!opened && kept) applySetup(kept)
     }
   } catch {
+    await stock
     detach()
   }
   if (!hadSession && !savedWorkbook() && !lastLog.get()) applySetup(originalSetup())

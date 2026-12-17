@@ -29,16 +29,18 @@ const fileSafe = (name: string) =>
 
 export function SetupsDialog({
   startup,
+  initialPresets,
   openLog,
   onOpenLog,
   onClose,
 }: {
   startup: boolean
+  initialPresets?: Preset[]
   openLog?: string
   onOpenLog: (path: string) => void
   onClose: () => void
 }) {
-  const [presets, setPresets] = useState<Preset[] | null>(null)
+  const [presets, setPresets] = useState<Preset[] | null>(initialPresets ?? null)
   const [name, setName] = useState('')
   const [from, setFrom] = useState<SetupStart>('original')
   const [withLog, setWithLog] = useState(!!openLog)
@@ -60,6 +62,7 @@ export function SetupsDialog({
   }, [])
 
   useEffect(() => {
+    if (initialPresets) return
     let live = true
     LiveService.Presets()
       .then((p) => live && setPresets(p ?? []))
@@ -67,7 +70,7 @@ export function SetupsDialog({
     return () => {
       live = false
     }
-  }, [])
+  }, [initialPresets])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()

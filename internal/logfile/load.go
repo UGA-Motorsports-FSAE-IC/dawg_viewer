@@ -2,6 +2,7 @@ package logfile
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -25,25 +26,46 @@ const (
 )
 
 func Load(path string, opts Options) (*Table, Source, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, "", err
-	}
-	defer f.Close()
-
-	if strings.EqualFold(filepath.Ext(path), ".bin") {
-		log, err := Decode(f)
+	suffix := filepath.Ext(path)
+	if strings.EqualFold(suffix, ".bin") {
+		f, err := os.Open(path)
 		if err != nil {
 			return nil, "", err
 		}
-		applyRename(log, opts.Rename)
-		t, err := Normalize(log, opts)
-		return t, SourceBin, err
+		defer f.Close()
+		return loadBinary(f, opts)
 	}
-	return LoadCSV(f, opts)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, "", err
+	}
+	return LoadBytes(data, suffix, opts)
+}
+
+// LoadBytes uses the recording's original extension, independent of its display name.
+func LoadBytes(data []byte, suffix string, opts Options) (*Table, Source, error) {
+	r := bytes.NewReader(data)
+	if strings.EqualFold(suffix, ".bin") {
+		return loadBinary(r, opts)
+	}
+	return loadCSV(r, opts, data)
+}
+
+func loadBinary(r io.Reader, opts Options) (*Table, Source, error) {
+	log, err := Decode(r)
+	if err != nil {
+		return nil, "", err
+	}
+	applyRename(log, opts.Rename)
+	t, err := Normalize(log, opts)
+	return t, SourceBin, err
 }
 
 func LoadCSV(r io.Reader, opts Options) (*Table, Source, error) {
+	return loadCSV(r, opts, nil)
+}
+
+func loadCSV(r io.Reader, opts Options, data []byte) (*Table, Source, error) {
 	br := bufio.NewReader(r)
 	first, err := br.Peek(4096)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, bufio.ErrBufferFull) {
@@ -67,11 +89,12 @@ func LoadCSV(r io.Reader, opts Options) (*Table, Source, error) {
 		return nil, "", errors.New("expected a time column and at least one data column")
 	}
 
+	blocks := csvBlocks(cr, data, len(header))
 	if isLong(header) {
-		t, err := loadLong(cr, opts)
+		t, err := loadLong(blocks, opts)
 		return t, SourceLong, err
 	}
-	t, err := loadWide(cr, header, cr.Comma == ';')
+	t, err := loadWide(blocks, header, cr.Comma == ';')
 	return t, SourceWide, err
 }
 
@@ -90,15 +113,40 @@ func isLong(h []string) bool {
 		(strings.EqualFold(h[2], "signal") || strings.EqualFold(h[2], "signal_name")) && strings.EqualFold(h[3], "value")
 }
 
-func loadLong(cr *csv.Reader, opts Options) (*Table, error) {
-	log := &Log{Names: map[uint8]string{}}
-	cr.ReuseRecord = true // each record is done with before the next is read
-	for {
-		rec, err := cr.Read()
-		if errors.Is(err, io.EOF) {
-			break
+func loadLong(blocks []csvBlock, opts Options) (*Table, error) {
+	entries := make([]LogEntry, 0, blocks[len(blocks)-1].end)
+	parts, err := parseBlocks(blocks, func(b csvBlock) (*Log, error) {
+		return parseLong(b.read, entries[b.start:b.start:b.end])
+	})
+	if err != nil {
+		return nil, err
+	}
+	log := parts[0]
+	if len(parts) > 1 {
+		log.Entries = entries[:len(log.Entries)]
+		for _, part := range parts[1:] {
+			for id, name := range part.Names {
+				log.Names[id] = name
+			}
+			log.Entries = append(log.Entries, part.Entries...)
 		}
+	}
+	if len(log.Entries) == 0 {
+		return nil, errors.New("no data rows")
+	}
+	return Normalize(log, opts)
+}
+
+func parseLong(read func() ([]string, error), entries []LogEntry) (*Log, error) {
+	log := &Log{Names: map[uint8]string{}, Entries: entries}
+	var names [256]string
+	var seen [256]bool
+	for {
+		rec, err := read()
 		if err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
 			return nil, err
 		}
 		if len(rec) < 4 {
@@ -110,13 +158,16 @@ func loadLong(cr *csv.Reader, opts Options) (*Table, error) {
 		if err1 != nil || err2 != nil || err3 != nil {
 			continue
 		}
-		log.Names[uint8(id)] = strings.TrimSpace(rec[2])
+		names[id] = strings.TrimSpace(rec[2])
+		seen[id] = true
 		log.Entries = append(log.Entries, LogEntry{TimeStampMS: uint32(ts), ID: uint8(id), Value: float32(v)})
 	}
-	if len(log.Entries) == 0 {
-		return nil, errors.New("no data rows")
+	for id, ok := range seen {
+		if ok {
+			log.Names[uint8(id)] = strings.Clone(names[id])
+		}
 	}
-	return Normalize(log, opts)
+	return log, nil
 }
 
 func uniqueNames(header []string) []string {
@@ -135,8 +186,15 @@ func uniqueNames(header []string) []string {
 	return out
 }
 
-func loadWide(cr *csv.Reader, header []string, decimalComma bool) (*Table, error) {
-	names := uniqueNames(header)
+type wideRows struct {
+	times   []float64
+	cols    [][]float64
+	numeric []bool
+	units   []string
+	isoTime bool
+}
+
+func parseWide(b csvBlock, times []float64, cols [][]float64, decimalComma bool) (wideRows, error) {
 	parseNum := func(s string) (float64, bool) {
 		s = strings.TrimSpace(s)
 		if decimalComma {
@@ -146,27 +204,23 @@ func loadWide(cr *csv.Reader, header []string, decimalComma bool) (*Table, error
 		return f, err == nil
 	}
 
-	var times []float64
-	cols := make([][]float64, len(names)-1)
-	numeric := make([]bool, len(names)-1)
+	numeric := make([]bool, len(cols))
 	var units []string
 	isoTime := false
-
-	cr.ReuseRecord = true // each record is done with before the next is read
 	for {
-		rec, err := cr.Read()
-		if errors.Is(err, io.EOF) {
-			break
-		}
+		rec, err := b.read()
 		if err != nil {
-			return nil, err
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return wideRows{}, err
 		}
 		if len(rec) == 0 {
 			continue
 		}
 		t, iso, ok := parseTime(strings.TrimSpace(rec[0]), parseNum)
 		if !ok {
-			if times == nil && units == nil {
+			if len(times) == 0 && units == nil {
 				units = slices.Clone(rec)
 			}
 			continue
@@ -175,13 +229,55 @@ func loadWide(cr *csv.Reader, header []string, decimalComma bool) (*Table, error
 		times = append(times, t)
 		for c := range cols {
 			v := math.NaN()
-			if c+1 < len(rec) {
+			if c+1 < len(rec) && rec[c+1] != "" {
 				if f, ok := parseNum(rec[c+1]); ok {
 					v = f
 					numeric[c] = true
 				}
 			}
 			cols[c] = append(cols[c], v)
+		}
+	}
+	return wideRows{times, cols, numeric, units, isoTime}, nil
+}
+
+func loadWide(blocks []csvBlock, header []string, decimalComma bool) (*Table, error) {
+	names := uniqueNames(header)
+	rows := blocks[len(blocks)-1].end
+	times := make([]float64, 0, rows)
+	cols := make([][]float64, len(names)-1)
+	for c := range cols {
+		cols[c] = make([]float64, 0, rows)
+	}
+	parts, err := parseBlocks(blocks, func(b csvBlock) (wideRows, error) {
+		values := make([][]float64, len(cols))
+		for c, col := range cols {
+			values[c] = col[b.start:b.start:b.end]
+		}
+		return parseWide(b, times[b.start:b.start:b.end], values, decimalComma)
+	})
+	if err != nil {
+		return nil, err
+	}
+	first := parts[0]
+	units, isoTime, numeric := first.units, first.isoTime, first.numeric
+	if len(parts) == 1 {
+		times, cols = first.times, first.cols
+	} else {
+		times = times[:len(first.times)]
+		for c := range cols {
+			cols[c] = cols[c][:len(first.times)]
+		}
+		for _, part := range parts[1:] {
+			if len(times) == 0 && units == nil {
+				units = part.units
+			}
+			isoTime = isoTime || part.isoTime
+			times = append(times, part.times...)
+			for c, col := range part.cols {
+				cols[c] = append(cols[c], col...)
+				numeric[c] = numeric[c] || part.numeric[c]
+			}
 		}
 	}
 	if len(times) == 0 {
@@ -236,7 +332,7 @@ func loadWide(cr *csv.Reader, header []string, decimalComma bool) (*Table, error
 		fillGaps(vals)
 		unit := ""
 		if c+1 < len(units) {
-			unit = strings.TrimSpace(units[c+1])
+			unit = strings.Clone(strings.TrimSpace(units[c+1]))
 		}
 		t.Columns = append(t.Columns, name)
 		t.Units = append(t.Units, unit)
@@ -260,7 +356,7 @@ func consistentTimes(times []float64, iso bool) ([]int, bool) {
 	}
 	epochMS := !iso && big*2 > len(times)
 
-	var keep []int
+	keep := make([]int, 0, len(times))
 	for i, t := range times {
 		if iso || (t > epochMSThreshold) == epochMS {
 			keep = append(keep, i)

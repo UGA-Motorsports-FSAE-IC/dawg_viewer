@@ -66,11 +66,23 @@ export function LogsView({ onOpen, opening = false }: Props) {
   }, [local])
 
   useEffect(() => {
-    LogService.LogsFolder().then(setFolder, (e: unknown) => setError(errorText(e)))
-    LogService.LocalLogs().then(
-      (l) => setLocal(l ?? []),
-      (e: unknown) => setError(errorText(e)),
-    )
+    if (section !== 'sources') return
+    let active = true
+    const failed = (e: unknown) => {
+      if (active) setError(errorText(e))
+    }
+    LogService.LogsFolder().then((dir) => {
+      if (active) setFolder(dir)
+    }, failed)
+    LogService.LocalLogs().then((logs) => {
+      if (active) setLocal(logs ?? [])
+    }, failed)
+    return () => {
+      active = false
+    }
+  }, [section])
+
+  useEffect(() => {
     const off = Events.On('logs:progress', (e) => setProgress(e.data))
     return () => {
       off()

@@ -1,6 +1,7 @@
 package sessionlibrary
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -149,39 +150,42 @@ func (l *Library) Import(ctx context.Context, path, source, origin string) (Sess
 
 // Replace creates a revision after the input has been safely copied into managed storage.
 func (l *Library) Replace(ctx context.Context, id, path, source, origin string) (Session, error) {
-	f, err := os.Open(path)
+	if err := ctx.Err(); err != nil {
+		return Session{}, err
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return Session{}, err
 	}
-	defer f.Close()
+	return l.ReplaceBytes(ctx, id, path, source, origin, data)
+}
+
+// ReplaceBytes stores the same snapshot that the caller validated.
+func (l *Library) ReplaceBytes(ctx context.Context, id, path, source, origin string, data []byte) (Session, error) {
 	suffix := strings.ToLower(filepath.Ext(path))
 	if suffix != ".bin" && suffix != ".csv" && suffix != ".tsv" && suffix != ".txt" {
 		return Session{}, fmt.Errorf("unsupported log type %q", suffix)
 	}
-	tmp, err := os.CreateTemp(filepath.Join(l.dir, "assets"), ".import-*")
-	if err != nil {
-		return Session{}, err
-	}
-	defer os.Remove(tmp.Name())
-	h := sha256.New()
-	size, err := io.Copy(io.MultiWriter(tmp, h), &contextReader{ctx, f})
-	if err != nil {
-		tmp.Close()
-		return Session{}, err
-	}
-	if err = tmp.Close(); err != nil {
-		return Session{}, err
-	}
-	data, err := os.ReadFile(tmp.Name())
-	if err != nil {
-		return Session{}, err
-	}
 	// Include the parser extension in the storage key. Identical bytes with
 	// different supported extensions can require different loading paths.
+	h := sha256.New()
+	h.Write(data)
 	h.Write([]byte(suffix))
 	hash := hex.EncodeToString(h.Sum(nil))
 	dst := filepath.Join(l.dir, "assets", hash+suffix)
-	if _, err = os.Stat(dst); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(dst); errors.Is(err, os.ErrNotExist) {
+		tmp, err := os.CreateTemp(filepath.Dir(dst), ".import-*")
+		if err != nil {
+			return Session{}, err
+		}
+		defer os.Remove(tmp.Name())
+		if _, err = io.Copy(tmp, &contextReader{ctx, bytes.NewReader(data)}); err != nil {
+			tmp.Close()
+			return Session{}, err
+		}
+		if err = tmp.Close(); err != nil {
+			return Session{}, err
+		}
 		if err = os.Rename(tmp.Name(), dst); err != nil {
 			return Session{}, err
 		}
@@ -204,11 +208,11 @@ func (l *Library) Replace(ctx context.Context, id, path, source, origin string) 
 		return Session{}, err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO assets(hash,suffix,size,data) VALUES(?,?,?,?)", hash, suffix, size, data); err != nil {
+	if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO assets(hash,suffix,size,data) VALUES(?,?,?,?)", hash, suffix, len(data), data); err != nil {
 		return Session{}, err
 	}
 	var revision int
-	if err = tx.QueryRowContext(ctx, "SELECT current_revision FROM sessions WHERE id=? AND deleted=0", id).Scan(&revision); errors.Is(err, sql.ErrNoRows) {
+	if err = tx.QueryRowContext(ctx, "SELECT name FROM sessions WHERE id=? AND deleted=0", id).Scan(&name); errors.Is(err, sql.ErrNoRows) {
 		if _, err = tx.ExecContext(ctx, "INSERT INTO sessions(id,name,current_revision) VALUES(?,?,0)", id, name); err != nil {
 			return Session{}, err
 		}
@@ -274,12 +278,30 @@ func (l *Library) Path(ctx context.Context, id string, revision int) (string, er
 	return filepath.Join(l.dir, "assets", hash+suffix), nil
 }
 
+// Session returns the selected revision's metadata without listing the whole library.
+func (l *Library) Session(ctx context.Context, id string) (Session, error) {
+	var s Session
+	err := l.db.QueryRowContext(ctx, "SELECT s.id,s.name,s.current_revision,r.source,r.created FROM sessions s JOIN revisions r ON r.session_id=s.id AND r.number=s.current_revision WHERE s.id=? AND s.deleted=0", id).Scan(&s.ID, &s.Name, &s.Revision, &s.Source, &s.Imported)
+	return s, err
+}
+
 // Read returns the original recording bytes held in SQLite.
 func (l *Library) Read(ctx context.Context, id string, revision int) ([]byte, string, error) {
-	var data []byte
-	var suffix string
-	err := l.db.QueryRowContext(ctx, `SELECT a.data,a.suffix FROM revisions r JOIN assets a ON a.hash=r.asset_hash JOIN sessions s ON s.id=r.session_id WHERE s.id=? AND r.number=CASE WHEN ?=0 THEN s.current_revision ELSE ? END AND s.deleted=0`, id, revision, revision).Scan(&data, &suffix)
-	return data, suffix, err
+	recording, err := l.ReadRecording(ctx, id, revision)
+	return recording.Data, recording.Suffix, err
+}
+
+type Recording struct {
+	Data   []byte
+	Suffix string
+	Name   string
+}
+
+// ReadRecording resolves the name and selected asset in a single query.
+func (l *Library) ReadRecording(ctx context.Context, id string, revision int) (Recording, error) {
+	var r Recording
+	err := l.db.QueryRowContext(ctx, "SELECT a.data,a.suffix,s.name FROM revisions r JOIN assets a ON a.hash=r.asset_hash JOIN sessions s ON s.id=r.session_id WHERE s.id=? AND r.number=CASE WHEN ?=0 THEN s.current_revision ELSE ? END AND s.deleted=0", id, revision, revision).Scan(&r.Data, &r.Suffix, &r.Name)
+	return r, err
 }
 
 // Tracked reports whether a physical file still matches the version imported.

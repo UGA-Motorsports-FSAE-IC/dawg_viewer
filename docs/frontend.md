@@ -203,16 +203,21 @@ the last panel empties it instead, so there's always one.
 
 ## Tabs (App.tsx)
 
-Live and Viewer stay mounted and are hidden with CSS, preserving their data
-and layouts across tab switches. Logs, Sim, Car, and Settings mount only while selected.
+Live mounts at startup. Viewer code loads when the tab is selected or a
+recording starts opening. Live and a loaded Viewer stay mounted across tab
+switches to preserve their data and layouts. Logs, Sim and Car load their code
+on first use. Those tabs and Settings mount only while selected.
 Sim keeps its page, what-if changes and track choice in `state/sim.ts`, so
 remounting it loses nothing.
 
 ## Logs tab (views/LogsView.tsx)
 
-The default Library view lists saved sessions, revision history and tracked physical files. The Files & logger view contains the logger list (Connect, Download selected, Download latest, Done) and files in the logs folder (Open, and Convert for `.bin`). The view is
-only mounted while its tab is open: opening it loads the local list, and
-closing it calls `FinishRemote` so the logger starts recording again.
+The default Library view lists saved sessions, revision history and tracked
+physical files. Files & logger contains the logger list (Connect, Download
+selected, Download latest, Done) and files in the logs folder (Open, and
+Convert for `.bin`). The local file list loads when Files & logger is selected
+so opening Library only scans the folder once. Closing the Logs tab calls
+`FinishRemote` so the logger starts recording again.
 Download progress comes from `logs:progress` events. App owns a synchronous
 in-flight guard for log opening, shared by the Logs tab, Viewer file picker,
 setups, and reloads. While it is held, the Logs tab disables its local Open
@@ -699,9 +704,10 @@ can remember the log that was open. Car values are not in a setup.
 
 `state/session.ts` keeps the config folder in step with the stores:
 
-- `startSession` runs in `main.tsx` before the first render. It asks
-  `LiveService.Stock` for the stock setup, which `setStockSetup` lays over
-  the defaults in `originalSetup`, and for the sample log. With no
+- `startSession` runs in `main.tsx` before the first render. It requests
+  `LiveService.Stock` and `LiveService.LoadSession` in parallel. The stock
+  response includes the sample log path and the setup that `setStockSetup`
+  lays over the defaults in `originalSetup`. With no
   `session.json`, no saved workbook and no last log it applies the original
   view. Once per config folder (`sampleShown` in `session.json`), when there
   is no last log, `App` opens the sample log (`firstBootLog`) instead of

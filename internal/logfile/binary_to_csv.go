@@ -58,7 +58,7 @@ func BinToCSV(binPath string) (string, *Log, error) {
 }
 
 func Decode(r io.Reader) (*Log, error) {
-	br := bufio.NewReader(r)
+	br := bufio.NewReaderSize(r, 64*1024)
 
 	var hdr struct {
 		Magic      uint32
@@ -85,11 +85,35 @@ func Decode(r io.Reader) (*Log, error) {
 		log.Names[idLen[0]] = string(name)
 	}
 
+	// Estimate the entry count only for inputs of known size.
+	var size int64
+	switch input := r.(type) {
+	case *bytes.Reader:
+		size = int64(input.Len() + br.Buffered())
+	case *os.File:
+		if st, err := input.Stat(); err == nil {
+			size = st.Size()
+		}
+	}
+	if size > 0 {
+		// Corrupt or sparse files need not contain this many valid entries.
+		log.Entries = make([]LogEntry, 0, min(size/entrySize, 1<<20))
+	}
+
+	// Firmware frames are small. Reuse the reader's frame and one decode
+	// buffer, falling back to a separate slice for unusually large frames.
+	var scratch [entriesPerFrame*entrySize + crcSize]byte
 	for {
-		frame, err := br.ReadBytes(0x00)
-		frame = bytes.TrimSuffix(frame, []byte{0x00})
+		frame, err := br.ReadSlice(0)
+		if errors.Is(err, bufio.ErrBufferFull) {
+			prefix := bytes.Clone(frame)
+			var rest []byte
+			rest, err = br.ReadBytes(0)
+			frame = append(prefix, rest...)
+		}
+		frame = bytes.TrimSuffix(frame, []byte{0})
 		if len(frame) > 0 {
-			log.Entries = append(log.Entries, decodeFrame(frame)...)
+			log.Entries = appendFrame(log.Entries, frame, scratch[:0])
 		}
 		if errors.Is(err, io.EOF) {
 			return log, nil
@@ -100,18 +124,17 @@ func Decode(r io.Reader) (*Log, error) {
 	}
 }
 
-func decodeFrame(frame []byte) []LogEntry {
-	payload := cobsDecode(frame)
+func appendFrame(entries []LogEntry, frame, scratch []byte) []LogEntry {
+	payload := cobsDecode(scratch, frame)
 	if len(payload) < crcSize {
-		return nil
+		return entries
 	}
 	data := payload[:len(payload)-crcSize]
 	crc := binary.LittleEndian.Uint32(payload[len(data):])
 	if len(data)%entrySize != 0 || crc != ^crc32.Update(0xFFFFFFFF, crc32.IEEETable, data) {
-		return nil
+		return entries
 	}
 
-	entries := make([]LogEntry, 0, len(data)/entrySize)
 	for off := 0; off < len(data); off += entrySize {
 		b := data[off : off+entrySize]
 		entries = append(entries, LogEntry{
@@ -123,8 +146,7 @@ func decodeFrame(frame []byte) []LogEntry {
 	return entries
 }
 
-func cobsDecode(in []byte) []byte {
-	out := make([]byte, 0, len(in))
+func cobsDecode(out, in []byte) []byte {
 	for i := 0; i < len(in); {
 		code := int(in[i])
 		if code == 0 || i+code > len(in) {

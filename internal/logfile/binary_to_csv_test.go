@@ -131,3 +131,16 @@ func TestBinToCSV(t *testing.T) {
 		t.Fatal("the .bin file was changed")
 	}
 }
+
+func TestDecodeOversizedAndUnterminatedFrames(t *testing.T) {
+	large, tail := entries(8000, 0), entries(1, 9000)
+	data := append(header(map[uint8]string{11: "RPM"}), firmwareFrame(large)...)
+	data = append(data, firmwareFrame(tail)...)
+	log, err := Decode(bytes.NewReader(data[:len(data)-1]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(log.Entries) != len(large)+1 || log.Entries[len(large)-1] != large[len(large)-1] || log.Entries[len(large)] != tail[0] {
+		t.Fatalf("lost data across frame boundary: %d entries", len(log.Entries))
+	}
+}

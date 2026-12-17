@@ -30,6 +30,7 @@ vi.mock('../../bindings/dawg_viewer/services', () => ({
   },
 }))
 
+import { LiveService } from '../../bindings/dawg_viewer/services'
 import { track, updateTrack } from '../state/analysis'
 import { activeSetup, flush, startSession, stopSession } from '../state/session'
 import { applySetup, originalSetup } from '../state/setup'
@@ -52,6 +53,19 @@ afterEach(() => {
 })
 
 describe('Setups dialog', () => {
+  it('reuses the setup list already read at startup', () => {
+    render(
+      <SetupsDialog
+        startup
+        initialPresets={[{ name: 'Endurance', modified: 1 }]}
+        onOpenLog={() => {}}
+        onClose={() => {}}
+      />,
+    )
+    expect(screen.getByText('Endurance')).toBeInTheDocument()
+    expect(LiveService.Presets).not.toHaveBeenCalled()
+  })
+
   it('starts a new setup from the original view unless told otherwise', async () => {
     const user = userEvent.setup()
     updateTrack({ radius: 40 })

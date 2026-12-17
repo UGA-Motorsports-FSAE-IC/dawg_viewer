@@ -165,7 +165,9 @@ func resample(series map[string][]sample, hz int) (*Table, error) {
 
 	start, end := math.Inf(1), math.Inf(-1)
 	for name, s := range series {
-		slices.SortStableFunc(s, func(a, b sample) int { return cmp.Compare(a.t, b.t) })
+		if !slices.IsSortedFunc(s, compareTime) {
+			slices.SortStableFunc(s, compareTime)
+		}
 		s = dedupeLast(s)
 		series[name] = s
 		start = math.Min(start, s[0].t)
@@ -177,6 +179,9 @@ func resample(series map[string][]sample, hz int) (*Table, error) {
 	if rows := (end-start)/step + 1; rows > maxRows {
 		return nil, fmt.Errorf("the log spans %.1f hours, too long to resample at %d Hz (bad timestamps?)", (end-start)/3.6e6, hz)
 	}
+	if step > 0 {
+		t.TimeMS = make([]float64, 0, int(math.Ceil((end-start)/step))+1)
+	}
 	for x := start; x < end+step; x += step {
 		t.TimeMS = append(t.TimeMS, x)
 	}
@@ -187,6 +192,8 @@ func resample(series map[string][]sample, hz int) (*Table, error) {
 	}
 	return t, nil
 }
+
+func compareTime(a, b sample) int { return cmp.Compare(a.t, b.t) }
 
 func dedupeLast(s []sample) []sample {
 	out := s[:0]

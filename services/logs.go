@@ -219,7 +219,8 @@ func (s *LogService) SyncLogsFolder() error {
 				continue
 			}
 		}
-		if _, _, e = logfile.Load(path, logfile.Options{}); e != nil {
+		data, _, _, e := readSource(path, logfile.Options{})
+		if e != nil {
 			if err = l.SourceError(ctx, path, e); err != nil {
 				return err
 			}
@@ -232,12 +233,7 @@ func (s *LogService) SyncLogsFolder() error {
 		if end.Size() != info.Size() || !end.ModTime().Equal(info.ModTime()) {
 			continue
 		}
-		var session sessionlibrary.Session
-		if id == "" {
-			session, e = l.Import(ctx, path, "folder", path)
-		} else {
-			session, e = l.Replace(ctx, id, path, "folder", path)
-		}
+		session, e := l.ReplaceBytes(ctx, id, path, "folder", path, data)
 		if e != nil {
 			return e
 		}
@@ -276,75 +272,96 @@ func (s *LogService) importSession(path, source, origin string) (sessionlibrary.
 	if err != nil {
 		return sessionlibrary.Session{}, err
 	}
-	if _, _, err = logfile.Load(path, logfile.Options{}); err != nil {
-		return sessionlibrary.Session{}, err
-	}
-	return s.recordSource(l, path, source, origin)
+	result, err := s.recordSource(l, path, source, origin, nil)
+	return result.session, err
 }
 
-func (s *LogService) recordSource(l *sessionlibrary.Library, path, source, origin string) (sessionlibrary.Session, error) {
+// Validate and archive the same bytes even if the source is replaced while parsing.
+func readSource(path string, opts logfile.Options) ([]byte, *logfile.Table, logfile.Source, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	table, format, err := logfile.LoadBytes(data, filepath.Ext(path), opts)
+	return data, table, format, err
+}
+
+type recordedSource struct {
+	session sessionlibrary.Session
+	table   *logfile.Table // nil when the library already has this file
+	format  logfile.Source
+}
+
+func (s *LogService) recordSource(l *sessionlibrary.Library, path, source, origin string, viewer *viewerOptions) (recordedSource, error) {
 	s.scanMu.Lock()
 	defer s.scanMu.Unlock()
 	ctx := context.Background()
-	before, err := os.Stat(path)
-	if err != nil {
-		return sessionlibrary.Session{}, err
-	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
-		return sessionlibrary.Session{}, err
-	}
-	tracked, err := l.Tracked(ctx, abs, before.Size(), before.ModTime().UnixNano())
-	if err != nil {
-		return sessionlibrary.Session{}, err
+		return recordedSource{}, err
 	}
 	id, err := l.SourceSession(ctx, abs)
 	if err != nil {
-		return sessionlibrary.Session{}, err
+		return recordedSource{}, err
 	}
-	if tracked {
-		items, err := l.List(ctx, false)
-		if err != nil {
-			return sessionlibrary.Session{}, err
-		}
-		for _, item := range items {
-			if item.ID == id {
-				return item, nil
-			}
-		}
-	}
+	before, statErr := os.Stat(path)
 	if id != "" {
 		deleted, err := l.IsDeleted(ctx, id)
 		if err != nil {
-			return sessionlibrary.Session{}, err
+			return recordedSource{}, err
 		}
 		if deleted {
-			return sessionlibrary.Session{}, fmt.Errorf("source %s belongs to a removed session", path)
+			if viewer != nil {
+				return recordedSource{}, errors.New("source belongs to a removed session; restore it from Trash")
+			}
+			return recordedSource{}, fmt.Errorf("source %s belongs to a removed session", path)
 		}
+		if viewer != nil && errors.Is(statErr, os.ErrNotExist) {
+			return recordedSource{session: sessionlibrary.Session{ID: id}}, nil
+		}
+	}
+	if statErr != nil {
+		return recordedSource{}, statErr
+	}
+	if id != "" {
+		tracked, err := l.Tracked(ctx, abs, before.Size(), before.ModTime().UnixNano())
+		if err != nil {
+			return recordedSource{}, err
+		}
+		if tracked {
+			if viewer != nil {
+				return recordedSource{session: sessionlibrary.Session{ID: id}}, nil
+			}
+			session, err := l.Session(ctx, id)
+			return recordedSource{session: session}, err
+		}
+	}
+	var opts logfile.Options
+	if viewer != nil {
+		opts = viewer.opts
+	}
+	data, table, format, err := readSource(path, opts)
+	if err != nil {
+		return recordedSource{}, err
 	}
 	after, err := os.Stat(path)
 	if err != nil {
-		return sessionlibrary.Session{}, err
+		return recordedSource{}, err
 	}
 	if before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
-		return sessionlibrary.Session{}, fmt.Errorf("%s changed during import", path)
+		return recordedSource{}, fmt.Errorf("%s changed during import", path)
 	}
-	var session sessionlibrary.Session
-	if id == "" {
-		session, err = l.Import(ctx, path, source, origin)
-	} else {
-		session, err = l.Replace(ctx, id, path, source, origin)
-	}
+	session, err := l.ReplaceBytes(ctx, id, path, source, origin, data)
 	if err != nil {
-		return sessionlibrary.Session{}, err
+		return recordedSource{}, err
 	}
 	if err = l.Track(ctx, abs, after.Size(), after.ModTime().UnixNano(), session); err != nil {
-		return sessionlibrary.Session{}, err
+		return recordedSource{}, err
 	}
 	if err = l.ClearSourceError(ctx, abs); err != nil {
-		return sessionlibrary.Session{}, err
+		return recordedSource{}, err
 	}
-	return session, nil
+	return recordedSource{session, table, format}, nil
 }
 
 func (s *LogService) ReplaceSession(id, path string) (sessionlibrary.Session, error) {
@@ -352,10 +369,11 @@ func (s *LogService) ReplaceSession(id, path string) (sessionlibrary.Session, er
 	if err != nil {
 		return sessionlibrary.Session{}, err
 	}
-	if _, _, err = logfile.Load(path, logfile.Options{}); err != nil {
+	data, _, _, err := readSource(path, logfile.Options{})
+	if err != nil {
 		return sessionlibrary.Session{}, err
 	}
-	return l.Replace(context.Background(), id, path, "local", path)
+	return l.ReplaceBytes(context.Background(), id, path, "local", path, data)
 }
 
 func (s *LogService) OpenSession(id string, revision int) (*ViewerLog, error) {
@@ -363,52 +381,19 @@ func (s *LogService) OpenSession(id string, revision int) (*ViewerLog, error) {
 	if err != nil {
 		return nil, err
 	}
-	path, cleanup, err := storedFile(l, id, revision)
-	if err != nil {
-		return nil, err
-	}
-	defer cleanup()
-	v, err := s.loadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	items, err := l.List(context.Background(), false)
-	if err != nil {
-		return nil, err
-	}
-	for _, item := range items {
-		if item.ID == id {
-			v.Name = item.Name
-			break
-		}
-	}
-	v.Path = fmt.Sprintf("library:%s", id)
-	if revision != 0 {
-		v.Path = fmt.Sprintf("library:%s:%d", id, revision)
-	}
-	return v, nil
+	return s.openRecording(l, id, revision, s.loadOptions())
 }
 
-func storedFile(l *sessionlibrary.Library, id string, revision int) (string, func(), error) {
-	data, suffix, err := l.Read(context.Background(), id, revision)
+func (s *LogService) openRecording(l *sessionlibrary.Library, id string, revision int, viewer viewerOptions) (*ViewerLog, error) {
+	recording, err := l.ReadRecording(context.Background(), id, revision)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
-	f, err := os.CreateTemp("", "dawg-session-*"+suffix)
+	tab, source, err := logfile.LoadBytes(recording.Data, recording.Suffix, viewer.opts)
 	if err != nil {
-		return "", nil, err
+		return nil, fmt.Errorf("%s: %w", recording.Name, err)
 	}
-	cleanup := func() { _ = os.Remove(f.Name()) }
-	if _, err = f.Write(data); err != nil {
-		f.Close()
-		cleanup()
-		return "", nil, err
-	}
-	if err = f.Close(); err != nil {
-		cleanup()
-		return "", nil, err
-	}
-	return f.Name(), cleanup, nil
+	return s.viewerLog(recording.Name, id, revision, tab, source, viewer)
 }
 
 func (s *LogService) RenameSession(id, name string) error {
@@ -480,12 +465,11 @@ func (s *LogService) InspectSession(id string) (SessionSummary, error) {
 	if err != nil {
 		return SessionSummary{}, err
 	}
-	path, cleanup, err := storedFile(l, id, 0)
+	data, suffix, err := l.Read(context.Background(), id, 0)
 	if err != nil {
 		return SessionSummary{}, err
 	}
-	defer cleanup()
-	t, _, err := logfile.Load(path, logfile.Options{})
+	t, _, err := logfile.LoadBytes(data, suffix, logfile.Options{})
 	if err != nil {
 		return SessionSummary{}, err
 	}
@@ -699,64 +683,47 @@ func (s *LogService) Load(path string) (*ViewerLog, error) {
 	if err != nil {
 		return nil, err
 	}
-	abs, err := filepath.Abs(path)
+	viewer := s.loadOptions()
+	result, err := s.recordSource(l, path, "local", path, &viewer)
 	if err != nil {
 		return nil, err
 	}
-	id, err := l.SourceSession(context.Background(), abs)
-	if err != nil {
-		return nil, err
+	if result.table == nil {
+		// An unchanged file may have a different revision selected in the library.
+		return s.openRecording(l, result.session.ID, 0, viewer)
 	}
-	if id != "" {
-		deleted, err := l.IsDeleted(context.Background(), id)
-		if err != nil {
-			return nil, err
-		}
-		if deleted {
-			return nil, fmt.Errorf("source belongs to a removed session; restore it from Trash")
-		}
-		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-			return s.OpenSession(id, 0)
-		}
-	}
-	opts := logfile.Options{}
-	if t, targetErr := s.live.target(); targetErr == nil {
-		opts = t.options()
-	}
-	if _, _, err := logfile.Load(path, opts); err != nil {
-		return nil, err
-	}
-	session, err := s.recordSource(l, path, "local", path)
-	if err != nil {
-		return nil, err
-	}
-	return s.OpenSession(session.ID, 0)
+	return s.viewerLog(result.session.Name, result.session.ID, 0, result.table, result.format, viewer)
 }
 
-func (s *LogService) loadFile(path string) (*ViewerLog, error) {
-	opts := logfile.Options{}
-	profile := ""
-	if t, err := s.live.target(); err == nil {
-		opts, profile = t.options(), t.profile.Name
-	}
-	tab, source, err := logfile.Load(path, opts)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", filepath.Base(path), err)
-	}
-	if len(tab.TimeMS) == 0 || len(tab.Columns) == 0 {
-		return nil, fmt.Errorf("%s has no data", filepath.Base(path))
-	}
+type viewerOptions struct {
+	opts    logfile.Options
+	profile string
+}
 
-	rows := len(tab.TimeMS)
-	v := &ViewerLog{Name: filepath.Base(path), Source: string(source), Path: path, Rows: rows, DataURL: s.data.Add(tab)}
+func (s *LogService) loadOptions() viewerOptions {
+	if t, err := s.live.target(); err == nil {
+		return viewerOptions{t.options(), t.profile.Name}
+	}
+	return viewerOptions{}
+}
+
+func (s *LogService) viewerLog(name, id string, revision int, tab *logfile.Table, source logfile.Source, viewer viewerOptions) (*ViewerLog, error) {
+	if len(tab.TimeMS) == 0 || len(tab.Columns) == 0 {
+		return nil, fmt.Errorf("%s has no data", name)
+	}
+	path := "library:" + id
+	if revision != 0 {
+		path += fmt.Sprintf(":%d", revision)
+	}
+	v := &ViewerLog{Name: name, Source: string(source), Path: path, Rows: len(tab.TimeMS), DataURL: s.data.Add(tab)}
 	if source != logfile.SourceWide {
-		hz := opts.Hz
+		hz := viewer.opts.Hz
 		if hz <= 0 {
 			hz = logfile.DefaultHz
 		}
 		v.Note = fmt.Sprintf("resampled to %d Hz", hz)
-		if profile != "" {
-			v.Note += ", renames and calibrations from " + profile
+		if viewer.profile != "" {
+			v.Note += ", renames and calibrations from " + viewer.profile
 		}
 	}
 	if tab.Note != "" {

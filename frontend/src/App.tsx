@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { LiveService } from '../bindings/dawg_viewer/services'
+import type { Preset } from '../bindings/dawg_viewer/services/models'
 import { SetupsDialog } from './components/SetupsDialog'
 import { ShortcutsDialog } from './components/ShortcutsDialog'
 import { focusFilter, MOD_LABEL, useShortcuts } from './components/shortcuts'
@@ -10,13 +11,15 @@ import { setLiveShown, useInfo, useTestMode } from './live/connection'
 import { LIVE_PATH, liveSession } from './live/liveSession'
 import { startTestMode, stopTestMode, TEST_LOG_PATH, testSession } from './testmode/testMode'
 import { openLog, pickAndOpenLog } from './viewer/openLog'
-import { CarView } from './views/CarView'
 import { LiveView } from './views/LiveView'
-import { LogsView } from './views/LogsView'
 import { SettingsView } from './views/SettingsView'
-import { SimView } from './views/SimView'
 import { loadLiveLayoutMode, saveLiveLayoutMode, type LiveLayoutMode } from './settings/liveLayout'
-import { ViewerView } from './views/ViewerView'
+
+const CarView = lazy(() => import('./views/CarView').then((m) => ({ default: m.CarView })))
+const LogsView = lazy(() => import('./views/LogsView').then((m) => ({ default: m.LogsView })))
+const SimView = lazy(() => import('./views/SimView').then((m) => ({ default: m.SimView })))
+const ViewerView = lazy(() => import('./views/ViewerView').then((m) => ({ default: m.ViewerView })))
+const loadingView = <p className="p-3 text-sm text-zinc-400">Loading view...</p>
 
 type Tab = 'live' | 'logs' | 'viewer' | 'sim' | 'car' | 'settings'
 
@@ -48,7 +51,7 @@ function App() {
   if (simOf && session && !session.simulated) setSimOf(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [setups, setSetups] = useState<'start' | 'manage' | null>(null)
+  const [setups, setSetups] = useState<Preset[] | 'manage' | null>(null)
   const [watching, setWatching] = useState(false)
   const [waitingLive, setWaitingLive] = useState(false)
   const [helping, setHelping] = useState(false)
@@ -103,7 +106,7 @@ function App() {
     let live = true
     LiveService.Presets()
       .then((p) => {
-        if (live && ((p?.length ?? 0) > 0 || lastLog.get() || savedWorkbook())) setSetups('start')
+        if (live && ((p?.length ?? 0) > 0 || lastLog.get() || savedWorkbook())) setSetups(p ?? [])
       })
       .catch(() => {})
     return () => {
@@ -240,60 +243,70 @@ function App() {
       </div>
       {tab === 'logs' && (
         <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
-          <LogsView opening={loading} onOpen={(path) => load(() => openLog(path))} />
+          <Suspense fallback={loadingView}>
+            <LogsView opening={loading} onOpen={(path) => load(() => openLog(path))} />
+          </Suspense>
         </div>
       )}
       <div className={`min-h-0 min-w-0 flex-1 overflow-hidden ${tab === 'viewer' ? '' : 'hidden'}`}>
-        <ViewerView
-          session={session}
-          loading={loading}
-          error={error}
-          shown={tab === 'viewer'}
-          reopen={reopen || undefined}
-          onReopen={() => void load(() => openLog(reopen))}
-          onOpenFile={() => load(pickAndOpenLog)}
-          watching={watching}
-          waitingLive={watching && waitingLive}
-          onWatchLive={() => {
-            setError('')
-            setWatching(true)
-          }}
-          onStopLive={() => {
-            setWatching(false)
-            setSession((s) => (s?.path === LIVE_PATH ? null : s))
-          }}
-          onReload={() =>
-            session &&
-            load(async () =>
-              session.path === TEST_LOG_PATH
-                ? testSession()
-                : session.path === LIVE_PATH
-                  ? liveSession()
-                  : session.simulated
-                    ? session
-                    : openLog(session.path),
-            )
-          }
-        />
+        <Suspense fallback={loadingView}>
+          {(tab === 'viewer' || loading || session) && (
+            <ViewerView
+              session={session}
+              loading={loading}
+              error={error}
+              shown={tab === 'viewer'}
+              reopen={reopen || undefined}
+              onReopen={() => void load(() => openLog(reopen))}
+              onOpenFile={() => load(pickAndOpenLog)}
+              watching={watching}
+              waitingLive={watching && waitingLive}
+              onWatchLive={() => {
+                setError('')
+                setWatching(true)
+              }}
+              onStopLive={() => {
+                setWatching(false)
+                setSession((s) => (s?.path === LIVE_PATH ? null : s))
+              }}
+              onReload={() =>
+                session &&
+                load(async () =>
+                  session.path === TEST_LOG_PATH
+                    ? testSession()
+                    : session.path === LIVE_PATH
+                      ? liveSession()
+                      : session.simulated
+                        ? session
+                        : openLog(session.path),
+                )
+              }
+            />
+          )}
+        </Suspense>
       </div>
       {tab === 'sim' && (
         <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
-          <SimView
-            session={session?.simulated ? simOf : session}
-            onView={(made) => {
-              if (!session?.simulated) setSimOf(session)
-              setWatching(false)
-              setError('')
-              showSimSheet(new Set(made.channels.map((c) => c.id)))
-              setSession(made)
-              setTab('viewer')
-            }}
-          />
+          <Suspense fallback={loadingView}>
+            <SimView
+              session={session?.simulated ? simOf : session}
+              onView={(made) => {
+                if (!session?.simulated) setSimOf(session)
+                setWatching(false)
+                setError('')
+                showSimSheet(new Set(made.channels.map((c) => c.id)))
+                setSession(made)
+                setTab('viewer')
+              }}
+            />
+          </Suspense>
         </div>
       )}
       {tab === 'car' && (
         <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
-          <CarView />
+          <Suspense fallback={loadingView}>
+            <CarView />
+          </Suspense>
         </div>
       )}
       {tab === 'settings' && (
@@ -304,7 +317,8 @@ function App() {
       {helping && <ShortcutsDialog onClose={() => setHelping(false)} />}
       {setups && (
         <SetupsDialog
-          startup={setups === 'start'}
+          startup={setups !== 'manage'}
+          initialPresets={setups === 'manage' ? undefined : setups}
           openLog={
             session &&
             !session.simulated &&

@@ -114,6 +114,14 @@ describe('App navigation', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  it('defers the empty viewer until the tab is selected', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    expect(screen.queryByText('No log open')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Viewer' }))
+    expect(await screen.findByText('No log open')).toBeVisible()
+  })
+
   it('opens a downloaded log in the viewer', async () => {
     const user = userEvent.setup()
     vi.mocked(openLog).mockResolvedValue({
@@ -128,7 +136,7 @@ describe('App navigation', () => {
     render(<App />)
 
     await user.click(screen.getByRole('button', { name: 'Logs' }))
-    await user.click(screen.getByRole('button', { name: 'Open downloaded log' }))
+    await user.click(await screen.findByRole('button', { name: 'Open downloaded log' }))
     expect(await screen.findByText('run.csv')).toBeInTheDocument()
     expect(openLog).toHaveBeenCalledWith('run.csv')
   })
@@ -148,18 +156,18 @@ describe('App navigation', () => {
     const open = async (name: string) => {
       vi.mocked(openLog).mockResolvedValue(log(name))
       await user.click(screen.getByRole('button', { name: 'Logs' }))
-      await user.click(screen.getByRole('button', { name: 'Open downloaded log' }))
+      await user.click(await screen.findByRole('button', { name: 'Open downloaded log' }))
       expect(await screen.findByText(name)).toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'Sim' }))
     }
     await open('first.csv')
-    await user.click(screen.getByRole('button', { name: 'View lap' }))
+    await user.click(await screen.findByRole('button', { name: 'View lap' }))
     expect(screen.getByText('Simulated lap')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Sim' }))
     expect(screen.getByText('Sim source: first.csv')).toBeInTheDocument()
     await open('second.csv')
     expect(screen.getByText('Sim source: second.csv')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'View lap' }))
+    await user.click(await screen.findByRole('button', { name: 'View lap' }))
     await user.click(screen.getByRole('button', { name: 'Sim' }))
     expect(screen.getByText('Sim source: second.csv')).toBeInTheDocument()
   })
@@ -185,7 +193,7 @@ describe('App navigation', () => {
     render(<App />)
 
     await user.click(screen.getByRole('button', { name: 'Logs' }))
-    await user.click(screen.getByRole('button', { name: 'Open two logs' }))
+    await user.click(await screen.findByRole('button', { name: 'Open two logs' }))
     expect(openLog).toHaveBeenCalledTimes(1)
     expect(openLog).toHaveBeenCalledWith('first.csv')
     expect(screen.getByRole('button', { name: 'Open downloaded log' })).toBeDisabled()
