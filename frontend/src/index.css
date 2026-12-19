@@ -30,6 +30,14 @@ body {
   @apply bg-zinc-950 text-zinc-100 antialiased;
 }
 
+/* uPlot's default black selection is difficult to see on dark graphs. */
+.uplot .u-select {
+  background: rgba(96, 165, 250, 0.2);
+  box-shadow:
+    inset 1px 0 #60a5fa,
+    inset -1px 0 #60a5fa;
+}
+
 @keyframes sensor-pulse {
   from {
     opacity: 1;

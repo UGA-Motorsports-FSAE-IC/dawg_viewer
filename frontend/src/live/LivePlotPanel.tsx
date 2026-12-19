@@ -119,6 +119,7 @@ export const LivePlotPanel = memo(function LivePlotPanel({
       sync,
       bounds: () => store.bounds(),
       minSpan: 0.05,
+      dragZoomDist: 21,
       // The plotted value is already raw for a raw channel.
       tagValue: (i, v) => (raws.has(names[i]) ? formatRaw(v) : formatValue(v, metas[names[i]])),
       onCursor: (idx) => {

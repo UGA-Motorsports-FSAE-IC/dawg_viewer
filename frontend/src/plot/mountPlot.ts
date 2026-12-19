@@ -41,6 +41,7 @@ export interface PlotOptions {
   sync: ViewSync
   bounds: () => [number, number] | null
   minSpan: number | (() => number)
+  dragZoomDist?: number
   onCursor: (idx: number | null) => void
   markers?: PlotMarker[] | (() => PlotMarker[])
   plugins?: uPlot.Plugin[]
@@ -154,6 +155,7 @@ function wheelZoom(bounds: PlotOptions['bounds'], minSpan: () => number): uPlot.
 
 const MARKER_STROKE = 'rgba(250, 204, 21, 0.55)'
 const MARKER_TEXT = '#facc15'
+const PIN_HIT_MARGIN = 6
 
 function markerLines(markers: () => PlotMarker[]): uPlot.Plugin {
   return {
@@ -202,7 +204,21 @@ function pinnedCursor(sync: ViewSync): uPlot.Plugin {
           down = null
           if (Math.hypot(event.clientX - startX, event.clientY - startY) > 4) return
           const rect = u.over.getBoundingClientRect()
-          const idx = u.valToIdx(u.posToVal(event.clientX - rect.left, 'x'))
+          const clickX = event.clientX - rect.left
+          const pinned = sync.pinnedX()
+          const { min, max } = u.scales.x
+          if (
+            pinned != null &&
+            min != null &&
+            max != null &&
+            pinned >= min &&
+            pinned <= max &&
+            Math.abs(clickX - u.valToPos(pinned, 'x')) <= PIN_HIT_MARGIN
+          ) {
+            sync.clearPin()
+            return
+          }
+          const idx = u.valToIdx(u.posToVal(clickX, 'x'))
           const x = (u.data[0] as ArrayLike<number>)[idx]
           if (Number.isFinite(x)) sync.pin(x)
         })
@@ -270,7 +286,7 @@ export function mountPlot(host: HTMLElement, opts: PlotOptions): MountedPlot {
       },
       cursor: {
         sync: { key: sync.cursorKey, scales: ['x', null] },
-        drag: { x: true, y: false },
+        drag: { x: true, y: false, dist: opts.dragZoomDist ?? 0 },
         points: { size: 6 },
       },
       series: [

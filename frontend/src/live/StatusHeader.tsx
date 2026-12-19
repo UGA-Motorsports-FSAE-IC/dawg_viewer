@@ -106,8 +106,6 @@ export function StatusHeader() {
             </span>
           </span>
         )}
-        {st.listen && <span className="text-zinc-600">listening on {st.listen}</span>}
-
         {!testing && (
           <label
             className="flex items-center gap-1.5 text-zinc-400"

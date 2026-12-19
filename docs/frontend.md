@@ -124,8 +124,10 @@ hooks, and the "same range" check stops the echo.
   The track map uses the same steps, so it zooms and pans sideways alike. The
   range bar under the plots pans by the same steps (`wheelPan`).
 - A left click on a time plot pins one sample across the synced plots and their
-  readouts. Another click moves the pin; Escape clears it. Dragging still zooms.
-  Live pins clear when their sample leaves the rolling buffer.
+  readouts. Clicking within six pixels of the pin or pressing Escape clears it;
+  clicking elsewhere moves it. Dragging still zooms.
+  Live plots require a horizontal drag exceeding 20 pixels to zoom. Live pins
+  clear when their sample leaves the rolling buffer.
 - Each y scale is fitted to the data in view. With "ignore spikes" (↕ in the
   panel header, on by default) it ignores the most extreme 0.1% of the
   visible points (from a sample of at most 4,000 per axis), so one glitch or
