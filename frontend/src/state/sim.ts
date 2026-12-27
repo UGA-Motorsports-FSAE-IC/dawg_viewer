@@ -41,7 +41,7 @@ export interface SimSettings {
   lineRoom?: number
 }
 
-export const DEFAULT_CUSTOM_TRACK = [
+const DEFAULT_CUSTOM_TRACK = [
   '# One part per line: straight <metres>, or left/right <radius m> <length m or angle deg>',
   'straight 60',
   'left 9 180deg',

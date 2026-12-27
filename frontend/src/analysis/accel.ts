@@ -1,7 +1,7 @@
 import { biquad } from './spectrum'
 
 export const G0 = 9.80665
-export const ACCEL_SMOOTH_HZ = 2
+const ACCEL_SMOOTH_HZ = 2
 export const LAT_G = 'Lat G'
 export const LONG_G = 'Long G'
 export const VERT_G = 'Vert G'
@@ -18,7 +18,7 @@ const NAMES = {
   z: ['accelz', 'accz', 'vertacc', 'verticalg', 'gvert'],
 }
 
-export function findAccel<T extends Signal>(channels: T[], axis: 'x' | 'y' | 'z'): T | undefined {
+function findAccel<T extends Signal>(channels: T[], axis: 'x' | 'y' | 'z'): T | undefined {
   for (const n of NAMES[axis]) {
     const c = channels.find((ch) => ch.name.toLowerCase().replace(/[\s_]/g, '') === n)
     if (c) return c

@@ -2,7 +2,7 @@ import { readTrackFile } from '../analysis/sim/trackfile'
 import { updateSim, type SimSettings } from '../state/sim'
 import { pickFile } from '../state/storage'
 
-export const RECORDED_SMOOTH_M = 3
+const RECORDED_SMOOTH_M = 3
 const FILES = '.oltra,.csv,.tsv,.txt,.gpx,.kml,.json,.geojson'
 
 export async function importTrack(settings: SimSettings): Promise<string> {

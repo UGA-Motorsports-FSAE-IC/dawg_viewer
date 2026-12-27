@@ -4,8 +4,8 @@ import { withOrigin } from '../data/origin'
 import { CHANNEL_COLORS, type Channel, type Session } from '../data/session'
 import { KMH } from './shared'
 
-export const SIM_PATH = 'sim://lap'
-export const SIM_RATE = 100
+const SIM_PATH = 'sim://lap'
+const SIM_RATE = 100
 export const NOWHERE = { lat: 1, lon: 1 }
 const EARTH_R = 6371008.8
 
@@ -15,8 +15,6 @@ export interface SimPart {
   result: LapResult
   offset?: Float64Array | null
 }
-
-export const isSimSession = (s: Session | null | undefined) => !!s?.simulated
 
 let opened = 0
 

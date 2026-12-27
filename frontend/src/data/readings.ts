@@ -17,7 +17,7 @@ export interface ChannelReadings {
 }
 
 /** Most samples looked at per channel when finding the visible min–max. */
-export const SEEN_SAMPLE_CAP = 4000
+const SEEN_SAMPLE_CAP = 4000
 
 /**
  * Min and max of `data` over the given index ranges ([start, end), end

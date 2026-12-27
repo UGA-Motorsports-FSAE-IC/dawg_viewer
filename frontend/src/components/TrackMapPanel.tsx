@@ -5,14 +5,15 @@ import type { Gps, Lap } from '../analysis/track'
 import type { Session } from '../data/session'
 import { RAMP_CSS } from '../plot/canvas'
 import type { ViewSync } from '../plot/sync'
-import { mountTrackMap } from '../plot/trackMap'
-import { clearSectors, toggleSector, updateTrack, useTrack } from '../state/analysis'
+import { mountTrackMap, pickHint, type TrackPick } from '../plot/trackMap'
+import { toggleSector, updateTrack, useTrack } from '../state/analysis'
 import { useMapSource } from '../state/mapBackground'
 import type { LayoutAction, Panel } from '../state/layout'
 import { toolbarButton, toolbarButtonActive } from '../ui'
 import type { XView } from '../viewer/xview'
 import { MapBackgroundSelect } from './MapBackgroundSelect'
 import { ChannelSelect, PanelFrame } from './PanelFrame'
+import { TrackPickButtons } from './TrackPickButtons'
 
 const NO_SECTORS: never[] = []
 
@@ -44,8 +45,7 @@ export const TrackMapPanel = memo(function TrackMapPanel({
   const loRef = useRef<HTMLSpanElement>(null)
   const hiRef = useRef<HTMLSpanElement>(null)
   const { beacon, sectors = NO_SECTORS, radius } = useTrack()
-  // What a click on the map sets: the start/finish line, or a sector split.
-  const [picking, setPicking] = useState<'beacon' | 'sector' | null>(null)
+  const [picking, setPicking] = useState<TrackPick>(null)
   const pickRef = useRef(picking)
   const beaconRef = useRef(beacon)
   const sectorsRef = useRef(sectors)
@@ -91,10 +91,7 @@ export const TrackMapPanel = memo(function TrackMapPanel({
       beacon: () => beaconRef.current,
       sectors: () => sectorsRef.current,
       pickActive: () => pickRef.current !== null,
-      pickHint: () =>
-        pickRef.current === 'sector'
-          ? 'Click the track to add a sector split, or click a split to remove it'
-          : 'Click the start/finish line on the track',
+      pickHint: () => pickHint(pickRef.current),
       background: () => backgroundRef.current,
       showTrace: () => showTraceRef.current,
       onPick: (lat, lon, mpp) => {
@@ -177,40 +174,7 @@ export const TrackMapPanel = memo(function TrackMapPanel({
               All laps
             </button>
           )}
-          {gps && (
-            <button
-              type="button"
-              className={picking === 'beacon' ? toolbarButtonActive : toolbarButton}
-              title="Click the track where the start/finish line is; laps are timed from there"
-              onClick={() => setPicking((p) => (p === 'beacon' ? null : 'beacon'))}
-            >
-              {picking === 'beacon'
-                ? 'Click the track…'
-                : beacon
-                  ? 'Move start/finish'
-                  : 'Set start/finish'}
-            </button>
-          )}
-          {gps && (
-            <button
-              type="button"
-              aria-pressed={picking === 'sector'}
-              className={picking === 'sector' ? toolbarButtonActive : toolbarButton}
-              title="Click the track to add sector splits; click a split to remove it"
-              onClick={() => setPicking((p) => (p === 'sector' ? null : 'sector'))}
-            >
-              {picking === 'sector'
-                ? 'Done'
-                : sectors.length
-                  ? `Sectors (${sectors.length + 1})`
-                  : 'Add sectors'}
-            </button>
-          )}
-          {gps && picking === 'sector' && sectors.length > 0 && (
-            <button type="button" className={toolbarButton} onClick={clearSectors}>
-              Clear sectors
-            </button>
-          )}
+          {gps && <TrackPickButtons picking={picking} onPick={setPicking} />}
         </div>
       }
     >

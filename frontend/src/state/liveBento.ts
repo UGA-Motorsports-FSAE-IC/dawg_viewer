@@ -11,7 +11,7 @@ export interface BentoPlace extends BentoSize {
   rowSpan: 1 | 2
 }
 
-export const defaultBentoSize: BentoSize = { width: 'half', height: 'short' }
+const defaultBentoSize: BentoSize = { width: 'half', height: 'short' }
 
 export function visualBentoOrder(places: BentoPlace[]): string[] {
   return [...places].sort((a, b) => a.row - b.row || a.column - b.column).map((p) => p.id)

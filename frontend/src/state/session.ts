@@ -17,6 +17,7 @@ import {
 import { track, updateTrack } from './analysis'
 import { dampers } from './dampers'
 import { isObject, onStored, restoreEntries, storedEntries } from './storage'
+import { errorText } from '../errorText'
 
 export type SetupStart = 'original' | 'current'
 
@@ -68,8 +69,6 @@ export const sampleLog = () => sample
 export const firstBootLog = () => firstBoot
 const written = { name: '', setup: '', session: '' }
 
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
-
 function touch() {
   if (!ready) return
   if (timer) clearTimeout(timer)
@@ -109,7 +108,7 @@ async function write() {
     }
     if (!timer) saveState.set({ phase: 'saved', error: '' })
   } catch (e) {
-    saveState.set({ phase: 'error', error: message(e) })
+    saveState.set({ phase: 'error', error: errorText(e) })
     if (!timer) timer = setTimeout(() => void flush(), SAVE_RETRY_MS)
   }
 }

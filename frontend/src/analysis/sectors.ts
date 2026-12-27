@@ -39,23 +39,6 @@ export interface LapSpan {
 }
 
 /**
- * Sector times of one lap: from the lap start to the first split, between
- * splits, and from the last split to the lap end. A split is passed where the
- * lap comes closest to it within `radius` metres. A sector whose split the
- * lap never reached, or passed out of order, is NaN.
- */
-export function lapSectorTimes(
-  time: ArrayLike<number>,
-  lat: ArrayLike<number>,
-  lon: ArrayLike<number>,
-  lap: LapSpan,
-  splits: readonly Beacon[],
-  radius: number,
-): number[] {
-  return sectorDurations(lapSectorBounds(time, lat, lon, lap, splits, radius).times)
-}
-
-/**
  * Where a lap's sectors start and end: sample indices and times, from the lap
  * start through each split to the lap end. A split the lap never reached is
  * -1 / NaN.

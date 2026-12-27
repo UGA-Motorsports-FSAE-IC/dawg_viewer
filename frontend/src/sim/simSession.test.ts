@@ -10,7 +10,7 @@ import { originOf } from '../data/origin'
 import { defaultWorkbook, SIM_SHEET, withSimSheet } from '../state/workbook'
 import { useAnalysis } from '../viewer/useAnalysis'
 import { useSimChannels } from '../viewer/useSimChannels'
-import { isSimSession, NOWHERE, simSession } from './simSession'
+import { NOWHERE, simSession } from './simSession'
 
 const lim = buildLimits(DEFAULT_CAR)
 const oval = segmentsTrack(
@@ -27,7 +27,7 @@ describe('a simulated lap as a log for the Viewer', () => {
       { label: 'the middle of the track', track: oval, result: middle },
       { label: 'the ideal line', track: line.track, result: ideal, offset: line.offset },
     ])!
-    expect(isSimSession(s)).toBe(true)
+    expect(s.simulated).toBe(true)
     expect(s.path).toMatch(/^sim:\/\/lap\//)
     expect(s.note).toMatch(
       /nothing here was measured · lap 1: the middle of the track; lap 2: the ideal line/,

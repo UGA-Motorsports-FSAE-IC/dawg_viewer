@@ -1,8 +1,8 @@
 import { formatTick, niceTicks } from '../analysis/stats'
 
 export const FONT = '11px Inter, system-ui, sans-serif'
-export const AXIS = '#a1a1aa'
-export const GRID = '#27272a'
+const AXIS = '#a1a1aa'
+const GRID = '#27272a'
 export const MUTED = '#52525b'
 
 export interface Frame {
@@ -76,13 +76,29 @@ export function mountCanvas(
   }
 }
 
+/** The dot marking the sample under the cursor, coloured by lap when several are shown. */
+export function drawCursorDot(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  slot: number,
+  slots: number,
+) {
+  ctx.beginPath()
+  ctx.arc(x, y, 4, 0, 2 * Math.PI)
+  ctx.fillStyle = slots > 1 ? SLOT_COLORS[slot % SLOT_COLORS.length] : '#fafafa'
+  ctx.fill()
+  ctx.strokeStyle = '#09090b'
+  ctx.stroke()
+}
+
 export interface AxisSpec {
   lo: number
   hi: number
   label: string
 }
 
-export const PLOT_MARGIN = { left: 52, right: 12, top: 10, bottom: 34 }
+const PLOT_MARGIN = { left: 52, right: 12, top: 10, bottom: 34 }
 
 export function plotFrame(w: number, h: number): Frame {
   const m = PLOT_MARGIN

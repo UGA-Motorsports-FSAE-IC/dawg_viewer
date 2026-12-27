@@ -29,7 +29,7 @@ export interface Context {
   save: (b: Book, label: string) => void
   open: (r: { id: string; revision: number }, offset?: number) => void
 }
-export function Badge({ text }: { text: string }) {
+function Badge({ text }: { text: string }) {
   const color = ['Due', 'Inspect', 'Fail', 'Error', 'Overlap', 'Failed'].includes(text)
     ? 'red'
     : ['Review', 'Due soon', 'Check data', 'Awaiting inspection', 'Awaiting repair'].includes(text)

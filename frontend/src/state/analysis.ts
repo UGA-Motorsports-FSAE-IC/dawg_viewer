@@ -45,7 +45,7 @@ export const mathDefs = persisted<MathDef[]>('math.v1', DEFAULT_MATH, validMath)
 export const useMathDefs = () => useSyncExternalStore(mathDefs.subscribe, mathDefs.get)
 
 export type { LapMode, TrackSettings } from '../analysis/settings'
-export const LAP_MODES: LapMode[] = ['loop', 'gates', 'launch', 'manual']
+const LAP_MODES: LapMode[] = ['loop', 'gates', 'launch', 'manual']
 
 export const DEFAULT_TRACK: TrackSettings = {
   beacon: null,

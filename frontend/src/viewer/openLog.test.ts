@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LogService } from '../../bindings/dawg_viewer/services'
 import type { ViewerLog } from '../../bindings/dawg_viewer/services/models'
 import { info } from '../live/connection'
-import { openLog, pickAndOpenLog, startingPanels } from './openLog'
+import { openLog, pickAndOpenLog } from './openLog'
 
 vi.mock('../../bindings/dawg_viewer/services', () => ({
   LogService: { Load: vi.fn(), PickFile: vi.fn() },
@@ -28,7 +28,7 @@ beforeEach(() => {
 })
 
 describe('openLog', () => {
-  it('reads columnar data and chooses preferred channels', async () => {
+  it('reads columnar data', async () => {
     vi.mocked(LogService.Load).mockResolvedValue(log)
     const values = new Float64Array([0, 0.5, 1, 4000, 4100, 4200, 20, 25, 30])
     vi.stubGlobal(
@@ -43,7 +43,6 @@ describe('openLog', () => {
     expect([...session.time]).toEqual([0, 0.5, 1])
     expect([...session.byId.get('RPM')!.data]).toEqual([4000, 4100, 4200])
     expect(session.sampleRate).toBe(2)
-    expect(startingPanels(session)).toEqual([['RPM', 'TPS1']])
   })
 
   it('rejects incomplete data', async () => {

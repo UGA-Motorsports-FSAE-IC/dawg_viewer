@@ -93,7 +93,7 @@ export function haversine(lat1: number, lon1: number, lat2: number, lon2: number
 
 const GPS_SMOOTH_S = 0.25
 
-export function smoothFixes(time: Float64Array, gps: Gps, halfWindowS: number) {
+function smoothFixes(time: Float64Array, gps: Gps, halfWindowS: number) {
   const n = time.length
   const dt = n > 1 ? (time[n - 1] - time[0]) / (n - 1) : 0
   const w = dt > 0 ? Math.round(halfWindowS / dt) : 0

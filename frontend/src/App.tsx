@@ -15,6 +15,7 @@ import { LiveView } from './views/LiveView'
 import { SettingsView } from './views/SettingsView'
 import { loadLiveLayoutMode, saveLiveLayoutMode, type LiveLayoutMode } from './settings/liveLayout'
 import type { Meter } from './maintenance/LiveMeter'
+import { errorText } from './errorText'
 
 const LiveMeter = lazy(() => import('./maintenance/LiveMeter'))
 const MaintenanceView = lazy(() => import('./maintenance/MaintenanceView'))
@@ -90,7 +91,7 @@ function App() {
         if (s.path !== TEST_LOG_PATH) lastLog.set(s.path)
       }
     } catch (e) {
-      setError(String(e instanceof Error ? e.message : e))
+      setError(errorText(e))
       setTab('viewer')
     } finally {
       openingLog.current = false

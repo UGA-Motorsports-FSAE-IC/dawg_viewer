@@ -3,7 +3,7 @@ import {
   checkFilter,
   filterExpr,
   filterGain,
-  filterName,
+  filterSuffix,
   parseFilter,
   startingPoints,
 } from './filters'
@@ -21,7 +21,7 @@ describe('filter builder', () => {
   it('writes the math expression and a name', () => {
     expect(filterExpr('band', 'Damper FL', 2, 20)).toBe('bandpass([Damper FL], 2, 20)')
     expect(filterExpr('low', 'AccelZ', 0, 15.5, 2)).toBe('lowpass([AccelZ], 15.5, 2)')
-    expect(filterName('stop', 'AccelZ', 12, 16)).toBe('AccelZ no 12-16Hz')
+    expect(filterSuffix('stop', 12, 16)).toBe('no 12-16Hz')
   })
 
   it('catches cutoffs that can not work', () => {

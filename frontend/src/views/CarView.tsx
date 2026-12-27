@@ -18,6 +18,7 @@ import {
 import { info, useInfo } from '../live/connection'
 import { pickTextFile } from '../state/storage'
 import { toolbarButton, toolbarButtonActive } from '../ui'
+import { errorText } from '../errorText'
 
 type Field = {
   key: Exclude<keyof CarSpecs, 'gears' | 'torque' | 'tire'>
@@ -354,7 +355,7 @@ function CarForm({ saved }: { saved: CarSpecs }) {
         `Saved to ${live?.profiles?.find((p) => p.id === live.active)?.file ?? 'the device profile'}`,
       )
     } catch (e) {
-      setStatus(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`)
+      setStatus(`Couldn't save: ${errorText(e)}`)
     }
   }
 
@@ -379,7 +380,7 @@ function CarForm({ saved }: { saved: CarSpecs }) {
         `Read ${count} car values from that file. Nothing is saved yet: check them, then press Save.`,
       )
     } catch (e) {
-      setStatus(`Couldn't use that file: ${e instanceof Error ? e.message : String(e)}`)
+      setStatus(`Couldn't use that file: ${errorText(e)}`)
     }
   }
 

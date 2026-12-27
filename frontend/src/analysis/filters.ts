@@ -98,9 +98,6 @@ export function filterSuffix(kind: FilterKind, lo: number, hi: number) {
   }
 }
 
-export const filterName = (kind: FilterKind, channel: string, lo: number, hi: number) =>
-  `${channel} ${filterSuffix(kind, lo, hi)}`
-
 export function checkFilter(
   kind: FilterKind,
   lo: number,

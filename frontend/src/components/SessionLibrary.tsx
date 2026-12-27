@@ -63,13 +63,12 @@ export function SessionLibrary({ onOpen, opening }: Props) {
       setBusy(false)
     }
   }
-  const pick = async () => LogService.PickFile()
   const importFile = async () => {
     setBusy(true)
     setError('')
     setStatus('')
     try {
-      const path = await pick()
+      const path = await LogService.PickFile()
       if (!path) {
         setStatus('File import cancelled')
         return
@@ -84,7 +83,7 @@ export function SessionLibrary({ onOpen, opening }: Props) {
   }
   const replace = () =>
     run(async () => {
-      const path = await pick()
+      const path = await LogService.PickFile()
       if (path) await LogService.ReplaceSession(selected, path)
     })
   const rename = () => {

@@ -14,16 +14,14 @@ import {
 
 export const G = 9.80665
 
-export const muLat = (c: CarSpecs) => (c.tireMuLat > 0 ? c.tireMuLat : c.tireMu)
+const downforce = (c: CarSpecs, v: number) => 0.5 * c.airDensity * c.clA * v * v
 
-export const downforce = (c: CarSpecs, v: number) => 0.5 * c.airDensity * c.clA * v * v
-
-export const drag = (c: CarSpecs, v: number) => 0.5 * c.airDensity * c.cdA * v * v
+const drag = (c: CarSpecs, v: number) => 0.5 * c.airDensity * c.cdA * v * v
 
 export const resistance = (c: CarSpecs, v: number) =>
   drag(c, v) + c.rollRes * (c.mass * G + downforce(c, v))
 
-export function axleLoads(c: CarSpecs, v: number) {
+function axleLoads(c: CarSpecs, v: number) {
   const df = downforce(c, v)
   return {
     front: c.mass * G * (1 - c.rearWeight) + df * c.aeroFront,

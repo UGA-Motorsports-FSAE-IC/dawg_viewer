@@ -40,7 +40,7 @@ export interface XView {
   markers: { x: number; label: string }[]
 }
 
-export const SLOT_DASHES: (number[] | undefined)[] = [
+const SLOT_DASHES: (number[] | undefined)[] = [
   undefined,
   [7, 4],
   [2, 3],

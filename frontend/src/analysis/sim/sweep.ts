@@ -32,7 +32,7 @@ const field = (
   set: (c, v) => ({ ...c, [key]: v / scale }),
 })
 
-export const POWER_KEY = 'power'
+const POWER_KEY = 'power'
 export const PRESSURE_KEY = 'tirePressure'
 const PSI = 6894.76
 

@@ -3,6 +3,7 @@ import { LiveService } from '../../bindings/dawg_viewer/services'
 import { toolbarButton } from '../ui'
 import { refresh, store, useInfo, useStatus, useTestMode } from './connection'
 import { formatAge } from './format'
+import { errorText } from '../errorText'
 
 const STATE_STYLE: Record<string, { label: string; className: string }> = {
   receiving: {
@@ -39,7 +40,7 @@ export function StatusHeader() {
     setError('')
     fn()
       .then(refresh)
-      .catch((e: unknown) => setError(String(e instanceof Error ? e.message : e)))
+      .catch((e: unknown) => setError(errorText(e)))
   }
 
   const connected = st.state !== 'stopped' && st.state !== 'error'

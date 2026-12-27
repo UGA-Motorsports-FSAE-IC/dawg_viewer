@@ -17,7 +17,7 @@ export const SHORTCUTS: [keys: string, does: string][] = [
  * something else: typing in a field, an open dialog or menu, or another
  * modifier.
  */
-export function shortcutKey(e: KeyboardEvent): string {
+function shortcutKey(e: KeyboardEvent): string {
   if (e.defaultPrevented || e.repeat || e.altKey || e.isComposing) return ''
   if (document.querySelector('[role="dialog"], [role="menu"]')) return ''
   const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey

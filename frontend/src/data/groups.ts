@@ -18,7 +18,7 @@ export function defaultGroup(name: string): string | undefined {
   return undefined
 }
 
-export const GROUP_ORDER = [
+const GROUP_ORDER = [
   'Engine',
   'Vehicle',
   'Driver',

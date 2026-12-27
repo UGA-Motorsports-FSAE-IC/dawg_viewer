@@ -252,7 +252,7 @@ export const TIRE_FIELDS: TireField[] = [
 
 const KEYS = TIRE_FIELDS.map((f) => f.key)
 
-export function cleanTire(v: unknown): Partial<Tire> {
+function cleanTire(v: unknown): Partial<Tire> {
   const out: Partial<Tire> = {}
   if (!v || typeof v !== 'object') return out
   for (const k of KEYS) {
@@ -262,7 +262,7 @@ export function cleanTire(v: unknown): Partial<Tire> {
   return out
 }
 
-export function tireDefaults(c: CarSpecs): Tire {
+function tireDefaults(c: CarSpecs): Tire {
   const lat = c.tireMuLat > 0 ? c.tireMuLat : c.tireMu
   const drop = -(1 - c.tireLoadGrip)
   return {
@@ -375,7 +375,7 @@ export function lonCurve(t: Tire, fz: number): Curve {
 
 const inner = (cv: Curve, x: number) => x - cv.e * (x - Math.atan(x))
 
-export function peakForce(cv: Curve, maxSlip: number): number {
+function peakForce(cv: Curve, maxSlip: number): number {
   if (!(cv.d > 0) || !(cv.b > 0)) return 0
   if (cv.c >= 1 && inner(cv, cv.b * maxSlip) >= Math.tan(Math.PI / (2 * cv.c))) return cv.d
   return magic(cv, maxSlip)
@@ -433,20 +433,6 @@ export function axlePeak(t: Tire, inside: number, outside: number) {
     }
   }
   return { force, slip }
-}
-
-export function slipFor(cv: Curve, force: number, maxSlip: number): number {
-  const top = peakSlip(cv, maxSlip)
-  if (!(force > 0)) return 0
-  if (force >= magic(cv, top)) return top
-  let lo = 0
-  let hi = top
-  for (let i = 0; i < 50; i++) {
-    const mid = (lo + hi) / 2
-    if (magic(cv, mid) < force) lo = mid
-    else hi = mid
-  }
-  return hi
 }
 
 export const latPeak = (t: Tire, fz: number) => peakForce(latCurve(t, fz), t.alpmax)

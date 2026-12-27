@@ -3,6 +3,14 @@ import { FONT, MUTED, mountCanvas, rampColor, SLOT_COLORS } from './canvas'
 import { drawAttribution, drawTiles, type TileSource } from './tiles'
 import { wheelStep } from './wheelStep'
 
+/** What a click on a track map sets: the start/finish line, a sector split, or nothing. */
+export type TrackPick = 'beacon' | 'sector' | null
+
+export const pickHint = (pick: TrackPick) =>
+  pick === 'sector'
+    ? 'Click the track to add a sector split, or click a split to remove it'
+    : 'Click the start/finish line on the track'
+
 const RAD = Math.PI / 180
 const EARTH_R = 6371008.8
 const BUCKETS = 24

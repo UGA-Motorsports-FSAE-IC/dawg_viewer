@@ -110,7 +110,7 @@ export function download(filename: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function pickTextFile(accept: string): Promise<string | null> {
+function chooseFile<T>(accept: string, read: (file: File) => Promise<T>): Promise<T | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input')
     input.type = 'file'
@@ -118,25 +118,16 @@ export function pickTextFile(accept: string): Promise<string | null> {
     input.onchange = () => {
       const file = input.files?.[0]
       if (!file) return resolve(null)
-      file.text().then(resolve, () => resolve(null))
+      read(file).then(resolve, () => resolve(null))
     }
     input.click()
   })
 }
 
-export function pickFile(accept: string): Promise<{ name: string; bytes: Uint8Array } | null> {
-  return new Promise((resolve) => {
-    const input = document.createElement('input')
-    input.type = 'file'
-    input.accept = accept
-    input.onchange = () => {
-      const file = input.files?.[0]
-      if (!file) return resolve(null)
-      file.arrayBuffer().then(
-        (b) => resolve({ name: file.name, bytes: new Uint8Array(b) }),
-        () => resolve(null),
-      )
-    }
-    input.click()
-  })
-}
+export const pickTextFile = (accept: string) => chooseFile(accept, (file) => file.text())
+
+export const pickFile = (accept: string) =>
+  chooseFile(accept, async (file) => ({
+    name: file.name,
+    bytes: new Uint8Array(await file.arrayBuffer()),
+  }))

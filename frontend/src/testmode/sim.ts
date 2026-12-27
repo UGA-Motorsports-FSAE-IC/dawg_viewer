@@ -22,7 +22,7 @@ for (let k = 0; k < N; k++) {
   cum[k] = L
   L += seg[k]
 }
-export const TRACK_LEN = L
+const TRACK_LEN = L
 
 function at(d: number) {
   d = ((d % L) + L) % L
@@ -90,8 +90,6 @@ for (let pass = 0; pass < 3; pass++) {
 }
 const limitAt = (d: number) => vmax[Math.floor((((d % L) + L) % L) / STEP)]
 
-export const START_LINE = { lat: LAT0 + at(0).y * M_LAT, lon: LON0 + at(0).x * M_LON }
-
 const GEARS = [2.583, 2.0, 1.667, 1.444, 1.286, 1.15]
 const PRIMARY = 2.073
 const FINAL = 3.08
@@ -144,7 +142,7 @@ export interface CarOptions {
   dropout?: [number, number]
 }
 
-export class Car {
+class Car {
   t = 0
   d: number
   v = 0

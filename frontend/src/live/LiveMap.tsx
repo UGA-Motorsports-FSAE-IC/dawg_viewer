@@ -2,13 +2,13 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import type { BentoSize } from '../state/liveBento'
 import { orderSplits, sectorName } from '../analysis/sectors'
 import { formatLapTime, lowerBound } from '../analysis/track'
-import { mountTrackMap } from '../plot/trackMap'
+import { mountTrackMap, pickHint, type TrackPick } from '../plot/trackMap'
 import { MapBackgroundSelect } from '../components/MapBackgroundSelect'
+import { TrackPickButtons } from '../components/TrackPickButtons'
 import { ResizeEdge } from '../components/ResizeEdge'
 import { rowsHeight } from '../components/liveRows'
-import { clearSectors, toggleSector, track, useTrack } from '../state/analysis'
+import { toggleSector, track, useTrack } from '../state/analysis'
 import { currentMapSource, mapBackground } from '../state/mapBackground'
-import { toolbarButton, toolbarButtonActive } from '../ui'
 import { onLiveFrame, store } from './connection'
 import { LAT, LON, liveLaps, useLiveLaps } from './laps'
 import { gapToBest, liveSectors } from './lapSectors'
@@ -55,7 +55,7 @@ export function LiveMap({
   const hostRef = useRef<HTMLDivElement>(null)
   const curRef = useRef<HTMLSpanElement>(null)
   const runRef = useRef<HTMLSpanElement>(null)
-  const [picking, setPicking] = useState<'beacon' | 'sector' | null>(null)
+  const [picking, setPicking] = useState<TrackPick>(null)
   // Height in rows when dragged; otherwise it shares the space with the plots.
   const [rows, setRows] = useState<number | undefined>(undefined)
   const height = bento ? undefined : rowsHeight(rows)
@@ -93,10 +93,7 @@ export function LiveMap({
       sectors: () => track.get().sectors ?? NO_SECTORS,
       background: currentMapSource,
       pickActive: () => pickRef.current !== null,
-      pickHint: () =>
-        pickRef.current === 'sector'
-          ? 'Click the track to add a sector split, or click a split to remove it'
-          : 'Click the start/finish line on the track',
+      pickHint: () => pickHint(pickRef.current),
       onPick: (lat, lon, mpp) => {
         if (pickRef.current === 'sector') {
           // Order splits along the last full lap, so S1, S2… follow the track.
@@ -204,36 +201,7 @@ export function LiveMap({
             </button>
           </>
         )}
-        <button
-          type="button"
-          className={picking === 'beacon' ? toolbarButtonActive : toolbarButton}
-          title="Click the track where the start/finish line is"
-          onClick={() => setPicking((p) => (p === 'beacon' ? null : 'beacon'))}
-        >
-          {picking === 'beacon'
-            ? 'Click the track…'
-            : beacon
-              ? 'Move start/finish'
-              : 'Set start/finish'}
-        </button>
-        <button
-          type="button"
-          aria-pressed={picking === 'sector'}
-          className={picking === 'sector' ? toolbarButtonActive : toolbarButton}
-          title="Click the track to add sector splits; click a split to remove it"
-          onClick={() => setPicking((p) => (p === 'sector' ? null : 'sector'))}
-        >
-          {picking === 'sector'
-            ? 'Done'
-            : sectors.length
-              ? `Sectors (${sectors.length + 1})`
-              : 'Add sectors'}
-        </button>
-        {picking === 'sector' && sectors.length > 0 && (
-          <button type="button" className={toolbarButton} onClick={clearSectors}>
-            Clear sectors
-          </button>
-        )}
+        <TrackPickButtons picking={picking} onPick={setPicking} />
         <span className="ml-auto rounded bg-zinc-950/80 text-xs">
           <MapBackgroundSelect />
         </span>

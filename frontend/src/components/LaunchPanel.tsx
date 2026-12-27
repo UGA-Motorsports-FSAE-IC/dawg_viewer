@@ -23,6 +23,7 @@ import { LiveService } from '../../bindings/dawg_viewer/services'
 import { info } from '../live/connection'
 import type { LayoutAction, Panel } from '../state/layout'
 import { ChannelSelect, PanelFrame, PlotTools } from './PanelFrame'
+import { errorText } from '../errorText'
 
 interface Props {
   panel: Panel
@@ -580,7 +581,7 @@ function TargetInput({ car, target }: { car: CarSpecs; target: number }) {
       if (!current) throw new Error('no device selected')
       info.set(await LiveService.SaveCar({ ...current, targetG: next }))
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(errorText(e))
     }
   }
   return (

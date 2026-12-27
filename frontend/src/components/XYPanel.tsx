@@ -1,7 +1,14 @@
 import { memo, useEffect, useRef, type Dispatch } from 'react'
 import { channelTitle, type Channel, type Session } from '../data/session'
 import { GG_BINS, GG_PERCENTILE, ggEnvelope, type GGEnvelope } from '../analysis/gg'
-import { drawAxes, mountCanvas, padRange, plotFrame, SLOT_COLORS } from '../plot/canvas'
+import {
+  drawAxes,
+  drawCursorDot,
+  mountCanvas,
+  padRange,
+  plotFrame,
+  SLOT_COLORS,
+} from '../plot/canvas'
 import { createDots } from '../plot/dots'
 import type { ViewSync } from '../plot/sync'
 import type { LayoutAction, Panel } from '../state/layout'
@@ -288,18 +295,13 @@ export const XYPanel = memo(function XYPanel({
         const x = xc.data[i]
         const y = yc.data[i]
         if (!Number.isFinite(x) || !Number.isFinite(y)) return
-        ctx.beginPath()
-        ctx.arc(
+        drawCursorDot(
+          ctx,
           f.left + ((x - x0) / (x1 - x0)) * f.width,
           f.top + f.height - ((y - y0) / (y1 - y0)) * f.height,
-          4,
-          0,
-          2 * Math.PI,
+          slot,
+          view.slots.length,
         )
-        ctx.fillStyle = view.slots.length > 1 ? SLOT_COLORS[slot % SLOT_COLORS.length] : '#fafafa'
-        ctx.fill()
-        ctx.strokeStyle = '#09090b'
-        ctx.stroke()
       })
     })
 

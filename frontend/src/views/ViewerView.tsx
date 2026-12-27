@@ -45,6 +45,7 @@ import { sampleNear } from '../viewer/xview'
 import { withRaw } from '../data/readings'
 import { formatRaw } from '../data/rawView'
 import { onRawChange, rawFnFor } from '../state/rawChannels'
+import { errorText } from '../errorText'
 
 const NO_CHANNELS: string[] = []
 
@@ -291,7 +292,7 @@ function LoadedLog({
         "Setup imported into the unnamed view. To keep it as a file, make a new setup from “What's open now” in Setups.",
       )
     } catch (e) {
-      setNotice(`Couldn't import: ${e instanceof Error ? e.message : String(e)}`)
+      setNotice(`Couldn't import: ${errorText(e)}`)
     }
   }
   const generatePercent = (panel: Panel, id: string, min: number, max: number) => {

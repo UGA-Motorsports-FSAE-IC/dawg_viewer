@@ -3,7 +3,7 @@ const EQUATOR_M_PER_PX = 156543.03392
 const MAX_TILES = 80
 const MAX_CACHED = 400
 const RETRY_MS = 60_000
-export const TILE_PATH = '/maptiles/'
+const TILE_PATH = '/maptiles/'
 
 export interface TileSource {
   id: string

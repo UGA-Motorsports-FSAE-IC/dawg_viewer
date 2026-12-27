@@ -1,5 +1,6 @@
 import { stageSpread } from './filters'
 import { biquad, shapeFilter, type GainPoint } from './spectrum'
+import { errorText } from '../errorText'
 
 export interface MathDef {
   id: string
@@ -9,7 +10,7 @@ export interface MathDef {
   precision: number
 }
 
-export class MathError extends Error {
+class MathError extends Error {
   constructor(
     message: string,
     readonly pos = -1,
@@ -414,7 +415,7 @@ const elementwise = (f: (x: number) => number, help: string): Func => ({
   run: ([x], ctx) => map1(x, ctx.n, f),
 })
 
-export const FUNCS: Record<string, Func> = {
+const FUNCS: Record<string, Func> = {
   abs: elementwise(Math.abs, 'abs(x) absolute value'),
   sqrt: elementwise(Math.sqrt, 'sqrt(x)'),
   exp: elementwise(Math.exp, 'exp(x)'),
@@ -635,7 +636,7 @@ export function computeAll(
       const node = parse(d.expr)
       parsed.set(d.id, { node, refs: references(node) })
     } catch (e) {
-      errors.set(d.id, e instanceof Error ? e.message : String(e))
+      errors.set(d.id, errorText(e))
     }
   }
 
@@ -660,7 +661,7 @@ export function computeAll(
         computed.set(d.name.trim(), data)
         results.set(d.id, { name: d.name.trim(), data })
       } catch (e) {
-        errors.set(d.id, e instanceof Error ? e.message : String(e))
+        errors.set(d.id, errorText(e))
       }
     }
   }

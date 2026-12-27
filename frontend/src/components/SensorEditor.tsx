@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { Overlay } from './Dialog'
 import { LiveService } from '../../bindings/dawg_viewer/services'
 import { hoverChannel, placeOf, sensorPos, useHoveredChannel, type Pos } from '../data/sensors'
 import { colorFor, info, useChannels, useInfo } from '../live/connection'
 import { toolbarButton } from '../ui'
 import { CarDiagram, type DiagramChannel } from './CarDiagram'
+import { errorText } from '../errorText'
 
 const PARKED: Pos = [0.9, 0.5]
 
@@ -54,7 +56,7 @@ export function SensorEditor({
       })
       info.set(i)
     } catch (e) {
-      setStatus(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`)
+      setStatus(`Couldn't save: ${errorText(e)}`)
     } finally {
       setPending((p) => {
         const next = { ...p }
@@ -144,35 +146,19 @@ export function SensorEditorDialog({
   extra?: EditorChannel[]
   onClose: () => void
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
   return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4"
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget) onClose()
-      }}
+    <Overlay
+      label="Sensor locations"
+      onClose={onClose}
+      className="max-h-full w-[min(60rem,100%)] overflow-y-auto p-4"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Sensor locations"
-        className="max-h-full w-[min(60rem,100%)] overflow-y-auto rounded-lg border border-zinc-700 bg-zinc-950 p-4 shadow-2xl"
-      >
-        <div className="mb-2 flex items-center gap-3">
-          <h2 className="text-base font-semibold">Sensor locations</h2>
-          <button type="button" className={`${toolbarButton} ml-auto`} onClick={onClose}>
-            Done
-          </button>
-        </div>
-        <SensorEditor extra={extra} diagramHeight="min(520px, 68vh)" />
+      <div className="mb-2 flex items-center gap-3">
+        <h2 className="text-base font-semibold">Sensor locations</h2>
+        <button type="button" className={`${toolbarButton} ml-auto`} onClick={onClose}>
+          Done
+        </button>
       </div>
-    </div>
+      <SensorEditor extra={extra} diagramHeight="min(520px, 68vh)" />
+    </Overlay>
   )
 }

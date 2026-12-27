@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { downforceN, dragN, fitAero, G, gripBySpeed, gripLimitG, gripUsed } from './aero'
+import { downforceN, dragN, fitAero, G, gripBySpeed, gripLimitG } from './aero'
 
 const car = { mass: 290, tireMu: 1.5, clA: 3, cdA: 1.3, aeroFront: 0.45, airDensity: 1.2 }
 
@@ -31,8 +31,6 @@ describe('aero', () => {
     expect(fit.mu).toBeLessThan(1.4)
     expect(fit.clA).toBeGreaterThan(1.6)
     expect(fit.clA).toBeLessThan(2.8)
-    const used = gripUsed(bins, car)
-    for (const u of used) expect(u).toBeLessThan(1)
   })
 
   it('reports no downforce when grip does not grow with speed', () => {

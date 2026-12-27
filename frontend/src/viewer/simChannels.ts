@@ -113,7 +113,7 @@ export function lapTrack(
   })
 }
 
-export function simulateLogLap(
+function simulateLogLap(
   inp: LogInputs,
   lap: Lap,
   car: CarSpecs,

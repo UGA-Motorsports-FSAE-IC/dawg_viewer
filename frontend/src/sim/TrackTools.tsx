@@ -16,6 +16,7 @@ import { NumberInput } from './common'
 import { field, num, type SimLog } from './shared'
 import { canSaveTrack, openTrackFile, parseTrackFile, trackToSave } from './trackLibrary'
 import type { SimLap } from './useSimLap'
+import { errorText } from '../errorText'
 
 const OSM_CREDIT = '© OpenStreetMap contributors'
 
@@ -55,7 +56,7 @@ export function TrackSearch({ log, settings }: { log: SimLog | null; settings: S
       )
     } catch (e) {
       setFound([])
-      setNote(String(e instanceof Error ? e.message : e))
+      setNote(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -239,8 +240,6 @@ export function LineControls({ settings, data }: { settings: SimSettings; data: 
   )
 }
 
-const said = (e: unknown) => (e instanceof Error ? e.message : String(e))
-
 export function SavedTracks({
   log,
   settings,
@@ -260,7 +259,7 @@ export function SavedTracks({
     try {
       setList((await LiveService.SavedTracks()) ?? [])
     } catch (e) {
-      setNote(`Couldn’t list the saved tracks: ${said(e)}`)
+      setNote(`Couldn’t list the saved tracks: ${errorText(e)}`)
     }
   }
 
@@ -287,7 +286,7 @@ export function SavedTracks({
       openTrackFile(file)
       setNote(`Opened “${which}”${file.source ? ` (${file.source})` : ''}.`)
     } catch (e) {
-      setNote(`Couldn’t open “${which}”: ${said(e)}`)
+      setNote(`Couldn’t open “${which}”: ${errorText(e)}`)
     }
   }
 
@@ -303,7 +302,7 @@ export function SavedTracks({
       setNote(`Saved “${saved.name}” to the tracks folder.`)
       await refresh()
     } catch (e) {
-      setNote(`Couldn’t save: ${said(e)}`)
+      setNote(`Couldn’t save: ${errorText(e)}`)
     }
   }
 
@@ -320,7 +319,7 @@ export function SavedTracks({
       setPicked('')
       await refresh()
     } catch (e) {
-      setNote(`Couldn’t delete: ${said(e)}`)
+      setNote(`Couldn’t delete: ${errorText(e)}`)
     }
   }
 

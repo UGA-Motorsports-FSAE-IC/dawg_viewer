@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import type { Beacon } from './track'
 import {
   bestSectors,
   closestFix,
   lapSectorBounds,
-  lapSectorTimes,
   metresTo,
   orderSplits,
   sectorDurations,
@@ -16,6 +16,8 @@ const time = Float64Array.from({ length: N }, (_, i) => i)
 const lat = Float64Array.from({ length: N }, (_, i) => 40 + i * 0.0001)
 const lon = new Float64Array(N).fill(-75)
 const at = (i: number) => ({ lat: 40 + i * 0.0001, lon: -75 })
+const sectorTimes = (splits: Beacon[]) =>
+  sectorDurations(lapSectorBounds(time, lat, lon, lap, splits, 15).times)
 const lap = { start: 0, end: N - 1, t0: 0, t1: N - 1 }
 
 describe('closestFix', () => {
@@ -34,9 +36,9 @@ describe('closestFix', () => {
   })
 })
 
-describe('lapSectorTimes', () => {
+describe('sector times', () => {
   it('splits a lap at each point', () => {
-    expect(lapSectorTimes(time, lat, lon, lap, [at(10), at(25)], 15)).toEqual([10, 15, 14])
+    expect(sectorTimes([at(10), at(25)])).toEqual([10, 15, 14])
   })
 
   it('gives where each sector starts and ends', () => {
@@ -47,11 +49,11 @@ describe('lapSectorTimes', () => {
   })
 
   it('is one sector without splits', () => {
-    expect(lapSectorTimes(time, lat, lon, lap, [], 15)).toEqual([39])
+    expect(sectorTimes([])).toEqual([39])
   })
 
   it('marks sectors around a split the lap missed', () => {
-    const t = lapSectorTimes(time, lat, lon, lap, [at(10), { lat: 41, lon: -75 }], 15)
+    const t = sectorTimes([at(10), { lat: 41, lon: -75 }])
     expect(t[0]).toBe(10)
     expect(t[1]).toBeNaN()
     expect(t[2]).toBeNaN()

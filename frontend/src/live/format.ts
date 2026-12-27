@@ -1,6 +1,6 @@
 import type { ChannelMeta } from '../../bindings/dawg_viewer/internal/config/models'
 
-export const NO_VALUE = '--'
+const NO_VALUE = '--'
 
 export function formatValue(v: number | undefined, meta: ChannelMeta | undefined): string {
   if (v === undefined || !Number.isFinite(v)) return NO_VALUE

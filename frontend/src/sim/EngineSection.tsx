@@ -28,6 +28,7 @@ import {
   type SimCars,
   type SimLog,
 } from './shared'
+import { errorText } from '../errorText'
 
 function forceSeries(c: CarSpecs): ChartSeries[] {
   const top = speedAt(c, c.redline, c.gears.length)
@@ -109,7 +110,7 @@ export function EngineSection({ cars, log }: { cars: SimCars; log: SimLog | null
       setEstimate(null)
       setMessage('Saved as the car’s torque curve. Edit it any time on the Car tab.')
     } catch (e) {
-      setMessage(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`)
+      setMessage(`Couldn't save: ${errorText(e)}`)
     }
   }
 

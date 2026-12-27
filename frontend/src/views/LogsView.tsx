@@ -4,13 +4,12 @@ import { LogService } from '../../bindings/dawg_viewer/services'
 import type { LocalLog, LogProgress, RemoteLog } from '../../bindings/dawg_viewer/services/models'
 import { toolbarButton } from '../ui'
 import { SessionLibrary } from '../components/SessionLibrary'
+import { errorText } from '../errorText'
 
 interface Props {
   onOpen: (path: string) => void
   opening?: boolean
 }
-
-const errorText = (e: unknown) => String(e instanceof Error ? e.message : e)
 
 function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`

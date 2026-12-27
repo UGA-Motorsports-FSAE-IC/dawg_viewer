@@ -93,7 +93,7 @@ export interface AeroFit {
   clA: number
 }
 
-export const MIN_FIT_SPREAD = 8
+const MIN_FIT_SPREAD = 8
 
 export function fitAero(bins: SpeedBin[], c: AeroCar): AeroFit | null {
   if (bins.length < 4 || bins[bins.length - 1].mid - bins[0].mid < MIN_FIT_SPREAD) return null
@@ -118,8 +118,4 @@ export function fitAero(bins: SpeedBin[], c: AeroCar): AeroFit | null {
   if (!(mu > 0)) return null
   const clA = slope > 0 ? (2 * slope * c.mass * G) / (c.airDensity * mu) : 0
   return { mu, clA }
-}
-
-export function gripUsed(bins: SpeedBin[], c: AeroCar): number[] {
-  return bins.map((b) => b.envelope / gripLimitG(c, b.mid))
 }

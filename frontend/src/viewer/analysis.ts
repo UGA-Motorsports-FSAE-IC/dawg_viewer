@@ -37,7 +37,7 @@ export interface Analysis {
   timeSlip: Channel
 }
 
-export function resolveDistanceSource(
+function resolveDistanceSource(
   channels: Channel[],
   gps: Gps | null,
   t: Pick<TrackSettings, 'distance' | 'speedChannel' | 'speedUnit'>,

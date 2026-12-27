@@ -28,18 +28,3 @@ export async function pickAndOpenLog(): Promise<Session | null> {
   const path = await LogService.PickFile()
   return path ? openLog(path) : null
 }
-
-const PREFERRED = [
-  ['RPM', 'TPS1'],
-  ['CLT1', 'OilTemp', 'RadTemp'],
-  ['AccelX', 'AccelY'],
-]
-
-export function startingPanels(session: Session): string[][] {
-  const panels = PREFERRED.map((p) => p.filter((n) => session.byId.has(n))).filter(
-    (p) => p.length > 0,
-  )
-  if (panels.length > 0) return panels
-  const ids = session.channels.map((c) => c.id)
-  return [ids.slice(0, 2), ids.slice(2, 4)].filter((p) => p.length > 0)
-}

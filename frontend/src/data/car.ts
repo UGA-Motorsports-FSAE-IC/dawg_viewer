@@ -14,7 +14,7 @@ export type CarSpecs = Omit<Required<Car>, 'gears' | 'torque' | 'tire'> & {
 
 const NO_TIRE: TireCoeffs = {}
 
-export function cleanCoeffs(v: unknown): TireCoeffs {
+function cleanCoeffs(v: unknown): TireCoeffs {
   if (!v || typeof v !== 'object') return NO_TIRE
   const out: TireCoeffs = {}
   for (const [k, x] of Object.entries(v as Record<string, unknown>))

@@ -8,7 +8,7 @@ const EARTH_R = 6371008.8
 const MAX_CURVATURE = 0.25
 const MIN_SPEED = 4
 export const SKIDPAD_RADIUS = 9.125
-export const ACCEL_LENGTH = 75
+const ACCEL_LENGTH = 75
 
 export interface SimTrack {
   name: string

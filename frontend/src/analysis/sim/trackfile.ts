@@ -108,7 +108,7 @@ function rowsOf(text: string) {
     .map(cells)
 }
 
-export function parseTrackTable(text: string, file = 'track.csv'): TrackFile {
+function parseTrackTable(text: string, file = 'track.csv'): TrackFile {
   const rows = rowsOf(text)
   let type = 0
   let length = 1
@@ -191,7 +191,7 @@ function outline(
   }
 }
 
-export function parsePathTable(text: string, file = 'track.csv'): TrackFile | null {
+function parsePathTable(text: string, file = 'track.csv'): TrackFile | null {
   const rows = rowsOf(text)
   const head = rows.findIndex((r) => r.some((c) => /^(x|x_m|lat|latitude)$/i.test(c)))
   if (head < 0) return null

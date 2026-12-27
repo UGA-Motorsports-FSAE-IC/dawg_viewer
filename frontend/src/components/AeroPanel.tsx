@@ -13,7 +13,7 @@ import { findSpeed, guessSpeedUnit, TO_MPS } from '../analysis/track'
 import { useCar } from '../data/car'
 import { channelTitle, type Channel, type Session } from '../data/session'
 import { mapColumn } from '../data/columns'
-import { drawAxes, mountCanvas, plotFrame, SLOT_COLORS } from '../plot/canvas'
+import { drawAxes, drawCursorDot, mountCanvas, plotFrame, SLOT_COLORS } from '../plot/canvas'
 import { createDots } from '../plot/dots'
 import type { ViewSync } from '../plot/sync'
 import type { LayoutAction, Panel } from '../state/layout'
@@ -298,18 +298,13 @@ export const AeroPanel = memo(function AeroPanel({
       const f = plotFrame(w, h)
       view.samplesAt(cursorIdx).forEach((i, slot) => {
         if (i < 0 || !Number.isFinite(speed[i]) || !Number.isFinite(g[i])) return
-        ctx.beginPath()
-        ctx.arc(
+        drawCursorDot(
+          ctx,
           f.left + ((speed[i] * k) / scale.x1) * f.width,
           f.top + f.height - (g[i] / scale.y1) * f.height,
-          4,
-          0,
-          2 * Math.PI,
+          slot,
+          view.slots.length,
         )
-        ctx.fillStyle = view.slots.length > 1 ? SLOT_COLORS[slot % SLOT_COLORS.length] : '#fafafa'
-        ctx.fill()
-        ctx.strokeStyle = '#09090b'
-        ctx.stroke()
       })
     })
 

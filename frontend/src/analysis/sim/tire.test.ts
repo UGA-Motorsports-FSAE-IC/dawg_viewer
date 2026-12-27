@@ -14,7 +14,6 @@ import {
   MAX_SLIP_RATIO,
   parseTir,
   peakSlip,
-  slipFor,
   tireOf,
 } from './tire'
 
@@ -58,13 +57,6 @@ describe('Magic Formula tire', () => {
       expect(latPeak(rated, fz)).toBeCloseTo(latPeak(tire, fz), 6)
     const flat = tireOf({ ...DEFAULT_CAR, tire: { pcy1: 0.9 } })
     expect(latPeak(flat, quarter)).toBeLessThan(latPeak(tire, quarter))
-  })
-
-  it('finds the slip angle that gives a force', () => {
-    const cv = latCurve(tire, quarter)
-    const a = slipFor(cv, 0.5 * cv.d, MAX_SLIP_ANGLE)
-    expect(magic(cv, a)).toBeCloseTo(0.5 * cv.d, 3)
-    expect(slipFor(cv, 2 * cv.d, MAX_SLIP_ANGLE)).toBeCloseTo(peakSlip(cv, MAX_SLIP_ANGLE), 6)
   })
 
   it('trades cornering for drive along a combined-slip envelope', () => {

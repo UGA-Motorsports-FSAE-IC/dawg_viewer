@@ -18,8 +18,8 @@ export interface Panel {
   rows?: number
 }
 
-export const PANEL_ROWS = 4
-export const TALL_PANEL_ROWS = 8
+const PANEL_ROWS = 4
+const TALL_PANEL_ROWS = 8
 export const MIN_PANEL_ROWS = 2
 export const MAX_PANEL_ROWS = 24
 

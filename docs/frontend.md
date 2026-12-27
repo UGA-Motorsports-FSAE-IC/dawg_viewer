@@ -144,6 +144,15 @@ hooks, and the "same range" check stops the echo.
   window size. `zoom(factor)` backs the − / + header buttons and zooms
   x about the middle of the view, which the other synced plots follow.
 
+## Shared pieces
+
+- `components/Dialog.tsx`: `Dialog` (title bar, close button) and the bare
+  `Overlay` it is built on. Editors with unsaved input pass
+  `closeOnEscape={false}`.
+- `components/TrackPickButtons.tsx`: the start/finish and sector buttons above
+  the Live and Viewer track maps.
+- `errorText.ts`: the message to show for a caught error.
+
 ## Shortcuts and undo
 
 `useShortcuts` (components/shortcuts.ts) turns key presses into names such as

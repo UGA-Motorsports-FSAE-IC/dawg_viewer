@@ -14,7 +14,7 @@ import { DEFAULT_LINE_ROOM, DEFAULT_LINE_WIDTH, type SimSettings } from '../stat
 import { lapTrack } from '../viewer/simChannels'
 import type { SimCars, SimLog } from './shared'
 
-export const TIRE_WIDTH = 0.2
+const TIRE_WIDTH = 0.2
 
 export interface SimLine {
   base: SimTrack
