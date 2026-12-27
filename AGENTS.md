@@ -5,8 +5,8 @@ Dawg Viewer is the UGA Motorsports desktop app for live car telemetry and log an
 ## Rules for GitHub, Linear and commits
 
 - Before performing any write action on GitHub or Linear, show the exact proposed action and content and wait for explicit approval. This includes creating or editing PRs, issues, reviews, comments, labels, assignments, statuses, and responding to messages. Read-only inspection is allowed without approval. A general request to investigate or prepare work is not approval to publish it.
-- **A push or merge to `main` publishes a public release.** Work from `dev` and open pull requests into `dev`. Merge `dev` into `main` only when asked for a release.
-- `dev` has no CI on push; only pull requests run the tests. Run the checks yourself before merging.
+- **A push or merge to `main` publishes a public release.** Commit work to `dev` and do not leave branches named after an agent. Merge `dev` into `main` only when asked for a release.
+- `dev` has no CI on push; only pull requests run the tests. Run `just test` yourself before pushing.
 - Commit as the person you work for, using their git identity. Do not add an agent as author or co-author, and do not add "generated with" lines or session links.
 - Linear's free tier limits the number of issues, so read it but avoid creating issues. The planned features are in the "Dawg Viewer" project's Design Overview document; bugs are GitHub issues.
 
