@@ -163,11 +163,9 @@ func TestConvertWritesBothCSVs(t *testing.T) {
 
 func TestLoadAppliesOptionsToRawLogsOnly(t *testing.T) {
 	opts := Options{Hz: 100, Calibrate: map[string]func(float64) float64{"RPM": func(v float64) float64 { return v * 2 }}}
-	dir := t.TempDir()
 
-	bin := filepath.Join(dir, "a.bin")
-	os.WriteFile(bin, Encode(map[uint8]string{11: "RPM"}, []LogEntry{{0, 11, 10}, {10, 11, 20}}), 0o644)
-	tab, src, err := Load(bin, opts)
+	bin := Encode(map[uint8]string{11: "RPM"}, []LogEntry{{0, 11, 10}, {10, 11, 20}})
+	tab, src, err := LoadBytes(bin, ".bin", opts)
 	if err != nil || src != SourceBin {
 		t.Fatalf("bin: %v %v", src, err)
 	}

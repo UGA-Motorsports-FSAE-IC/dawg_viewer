@@ -11,7 +11,6 @@ import (
 	"math"
 	"os"
 	"strconv"
-	"strings"
 )
 
 const (
@@ -31,30 +30,6 @@ type LogEntry struct {
 type Log struct {
 	Names   map[uint8]string
 	Entries []LogEntry
-}
-
-func BinToCSV(binPath string) (string, *Log, error) {
-	in, err := os.Open(binPath)
-	if err != nil {
-		return "", nil, err
-	}
-	defer in.Close()
-
-	log, err := Decode(in)
-	if err != nil {
-		return "", nil, fmt.Errorf("%s: %w", binPath, err)
-	}
-
-	csvPath := strings.TrimSuffix(binPath, ".bin") + ".csv"
-	out, err := os.Create(csvPath)
-	if err != nil {
-		return "", nil, err
-	}
-	if err := WriteCSV(out, log); err != nil {
-		out.Close()
-		return "", nil, err
-	}
-	return csvPath, log, out.Close()
 }
 
 func Decode(r io.Reader) (*Log, error) {

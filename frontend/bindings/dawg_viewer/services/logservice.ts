@@ -16,10 +16,6 @@ import * as sessionlibrary$0 from "../internal/sessionlibrary/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
-export function CompareSessions(leftID: string, rightID: string): $CancellablePromise<$models.SessionComparison> {
-    return $Call.ByID(707562943, leftID, rightID);
-}
-
 export function ConvertLocal(path: string): $CancellablePromise<$models.LocalLog> {
     return $Call.ByID(4287185333, path);
 }
@@ -114,13 +110,6 @@ export function SessionHistory(id: string): $CancellablePromise<sessionlibrary$0
 
 export function Sessions(deleted: boolean): $CancellablePromise<sessionlibrary$0.Session[] | null> {
     return $Call.ByID(3878265642, deleted);
-}
-
-/**
- * SyncLogsFolder imports finalized CSVs and records their physical source.
- */
-export function SyncLogsFolder(): $CancellablePromise<void> {
-    return $Call.ByID(1417873451);
 }
 
 export function TrashSession(id: string): $CancellablePromise<void> {

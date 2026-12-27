@@ -140,6 +140,7 @@ func (l *Library) Usage(ctx context.Context) ([]UsageRow, error) {
 	}
 	return items, rows.Err()
 }
+
 func (l *Library) CacheUsage(ctx context.Context, r maintenance.Record, key string) error {
 	raw, err := json.Marshal(r.Report)
 	if err != nil {
@@ -149,6 +150,7 @@ func (l *Library) CacheUsage(ctx context.Context, r maintenance.Record, key stri
  ON CONFLICT(session_id,revision) DO UPDATE SET calc_key=excluded.calc_key,report=excluded.report`, r.ID, r.Revision, key, string(raw))
 	return err
 }
+
 func (l *Library) ClearUsage(ctx context.Context) error {
 	_, err := l.db.ExecContext(ctx, "DELETE FROM maintenance_usage")
 	return err

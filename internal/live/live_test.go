@@ -29,6 +29,7 @@ func (r *recorder) Frame(f Frame) {
 	r.rows = append(r.rows, f.Rows...)
 	r.mu.Unlock()
 }
+
 func (r *recorder) Status(s Status) { r.mu.Lock(); r.status = s; r.mu.Unlock() }
 func (r *recorder) Channels(c []Channel) {
 	r.mu.Lock()
@@ -296,7 +297,7 @@ func TestSessionWritesBackupLog(t *testing.T) {
 		t.Fatalf("backup should hold raw values in the long CSV format:\n%s", text)
 	}
 
-	tab, source, err := logfile.Load(matches[0], logfile.Options{
+	tab, source, err := logfile.LoadBytes(b, ".csv", logfile.Options{
 		Hz:        100,
 		Calibrate: map[string]func(float64) float64{"Brake": func(v float64) float64 { return v*2000/3276 - 250 }},
 	})

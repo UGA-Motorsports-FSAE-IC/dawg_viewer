@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -24,23 +22,6 @@ const (
 	SourceLong Source = "long"
 	SourceWide Source = "wide"
 )
-
-func Load(path string, opts Options) (*Table, Source, error) {
-	suffix := filepath.Ext(path)
-	if strings.EqualFold(suffix, ".bin") {
-		f, err := os.Open(path)
-		if err != nil {
-			return nil, "", err
-		}
-		defer f.Close()
-		return loadBinary(f, opts)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, "", err
-	}
-	return LoadBytes(data, suffix, opts)
-}
 
 // LoadBytes uses the recording's original extension, independent of its display name.
 func LoadBytes(data []byte, suffix string, opts Options) (*Table, Source, error) {

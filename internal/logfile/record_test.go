@@ -25,7 +25,11 @@ func TestRecordingLoadsLikeAConvertedLog(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tab, source, err := Load(r.Path(), Options{Hz: 100})
+	data, err := os.ReadFile(r.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tab, source, err := LoadBytes(data, ".csv", Options{Hz: 100})
 	if err != nil || source != SourceLong {
 		t.Fatalf("Load: %v, source %q", err, source)
 	}

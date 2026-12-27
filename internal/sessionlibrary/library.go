@@ -56,61 +56,38 @@ func Open(dir string) (*Library, error) {
 	}
 	db.SetMaxOpenConns(1)
 	l := &Library{db: db, dir: dir}
-	_, err = db.Exec(`PRAGMA foreign_keys=ON;
-		CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, name TEXT NOT NULL, current_revision INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0);
-		CREATE TABLE IF NOT EXISTS assets (hash TEXT PRIMARY KEY, suffix TEXT NOT NULL, size INTEGER NOT NULL);
-		CREATE TABLE IF NOT EXISTS revisions (session_id TEXT NOT NULL REFERENCES sessions(id), number INTEGER NOT NULL, asset_hash TEXT NOT NULL REFERENCES assets(hash), source TEXT NOT NULL, origin TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(session_id, number));
-		CREATE INDEX IF NOT EXISTS revisions_asset ON revisions(asset_hash);`)
-	if err != nil {
-		db.Close()
-		return nil, err
-	}
-	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS source_files (path TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), size INTEGER NOT NULL, modified INTEGER NOT NULL, asset_hash TEXT NOT NULL)`); err != nil {
-		db.Close()
-		return nil, err
-	}
-	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS source_errors (path TEXT PRIMARY KEY, message TEXT NOT NULL)`); err != nil {
-		db.Close()
-		return nil, err
-	}
-	var hasData bool
-	columns, err := db.Query(`PRAGMA table_info(assets)`)
-	if err != nil {
-		db.Close()
-		return nil, err
-	}
-	for columns.Next() {
-		var index int
-		var name, kind string
-		var required, primary int
-		var defaultValue any
-		if err = columns.Scan(&index, &name, &kind, &required, &defaultValue, &primary); err != nil {
-			break
-		}
-		if name == "data" {
-			hasData = true
-		}
-	}
-	columns.Close()
-	if err != nil {
-		db.Close()
-		return nil, err
-	}
-	if !hasData {
-		if _, err = db.Exec(`ALTER TABLE assets ADD COLUMN data BLOB`); err != nil {
-			db.Close()
-			return nil, err
-		}
-	}
-	if err = l.migrateAssets(); err != nil {
-		db.Close()
-		return nil, err
-	}
-	if err = l.initMaintenance(); err != nil {
+	if err := l.prepare(); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return l, nil
+}
+
+// prepare creates missing tables and brings older libraries up to date.
+func (l *Library) prepare() error {
+	_, err := l.db.Exec(`PRAGMA foreign_keys=ON;
+		CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, name TEXT NOT NULL, current_revision INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0);
+		CREATE TABLE IF NOT EXISTS assets (hash TEXT PRIMARY KEY, suffix TEXT NOT NULL, size INTEGER NOT NULL);
+		CREATE TABLE IF NOT EXISTS revisions (session_id TEXT NOT NULL REFERENCES sessions(id), number INTEGER NOT NULL, asset_hash TEXT NOT NULL REFERENCES assets(hash), source TEXT NOT NULL, origin TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(session_id, number));
+		CREATE INDEX IF NOT EXISTS revisions_asset ON revisions(asset_hash);
+		CREATE TABLE IF NOT EXISTS source_files (path TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), size INTEGER NOT NULL, modified INTEGER NOT NULL, asset_hash TEXT NOT NULL);
+		CREATE TABLE IF NOT EXISTS source_errors (path TEXT PRIMARY KEY, message TEXT NOT NULL);`)
+	if err != nil {
+		return err
+	}
+	var hasData bool
+	if err := l.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('assets') WHERE name='data')`).Scan(&hasData); err != nil {
+		return err
+	}
+	if !hasData {
+		if _, err := l.db.Exec(`ALTER TABLE assets ADD COLUMN data BLOB`); err != nil {
+			return err
+		}
+	}
+	if err := l.migrateAssets(); err != nil {
+		return err
+	}
+	return l.initMaintenance()
 }
 
 func (l *Library) migrateAssets() error {
@@ -345,36 +322,13 @@ func (l *Library) IsDeleted(ctx context.Context, id string) (bool, error) {
 	return deleted, err
 }
 
+// Files lists the tracked files and whether each still matches its import,
+// then the files that could not be imported.
 func (l *Library) Files(ctx context.Context) ([]SourceFile, error) {
-	rows, err := l.db.QueryContext(ctx, `SELECT path,session_id,size,modified FROM source_files ORDER BY path`)
+	files, err := l.trackedFiles(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := []SourceFile{}
-	for rows.Next() {
-		var f SourceFile
-		var modified int64
-		if err = rows.Scan(&f.Path, &f.SessionID, &f.Size, &modified); err != nil {
-			return nil, err
-		}
-		info, e := os.Stat(f.Path)
-		switch {
-		case errors.Is(e, os.ErrNotExist):
-			f.Status = "missing"
-		case e != nil:
-			f.Status = "error"
-		case info.Size() != f.Size || info.ModTime().UnixNano() != modified:
-			f.Status = "changed"
-		default:
-			f.Status = "imported"
-		}
-		out = append(out, f)
-	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
 	problems, err := l.db.QueryContext(ctx, `SELECT path,message FROM source_errors ORDER BY path`)
 	if err != nil {
 		return nil, err
@@ -385,15 +339,45 @@ func (l *Library) Files(ctx context.Context) ([]SourceFile, error) {
 		if err = problems.Scan(&path, &message); err != nil {
 			return nil, err
 		}
-		out = append(out, SourceFile{Path: path, Status: "error: " + message})
+		files = append(files, SourceFile{Path: path, Status: "error: " + message})
 	}
-	return out, problems.Err()
+	return files, problems.Err()
+}
+
+func (l *Library) trackedFiles(ctx context.Context) ([]SourceFile, error) {
+	rows, err := l.db.QueryContext(ctx, `SELECT path,session_id,size,modified FROM source_files ORDER BY path`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	files := []SourceFile{}
+	for rows.Next() {
+		var f SourceFile
+		var modified int64
+		if err = rows.Scan(&f.Path, &f.SessionID, &f.Size, &modified); err != nil {
+			return nil, err
+		}
+		info, err := os.Stat(f.Path)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			f.Status = "missing"
+		case err != nil:
+			f.Status = "error"
+		case info.Size() != f.Size || info.ModTime().UnixNano() != modified:
+			f.Status = "changed"
+		default:
+			f.Status = "imported"
+		}
+		files = append(files, f)
+	}
+	return files, rows.Err()
 }
 
 func (l *Library) SourceError(ctx context.Context, path string, problem error) error {
 	_, err := l.db.ExecContext(ctx, `INSERT INTO source_errors(path,message) VALUES(?,?) ON CONFLICT(path) DO UPDATE SET message=excluded.message`, path, problem.Error())
 	return err
 }
+
 func (l *Library) ClearSourceError(ctx context.Context, path string) error {
 	_, err := l.db.ExecContext(ctx, `DELETE FROM source_errors WHERE path=?`, path)
 	return err
@@ -406,15 +390,19 @@ func (l *Library) Rename(ctx context.Context, id, name string) error {
 	}
 	return l.change(ctx, "UPDATE sessions SET name=? WHERE id=?", name, id)
 }
+
 func (l *Library) Trash(ctx context.Context, id string) error {
 	return l.change(ctx, "UPDATE sessions SET deleted=1 WHERE id=?", id)
 }
+
 func (l *Library) Restore(ctx context.Context, id string) error {
 	return l.change(ctx, "UPDATE sessions SET deleted=0 WHERE id=?", id)
 }
+
 func (l *Library) SelectRevision(ctx context.Context, id string, revision int) error {
 	return l.change(ctx, "UPDATE sessions SET current_revision=? WHERE id=? AND EXISTS(SELECT 1 FROM revisions WHERE session_id=? AND number=?)", revision, id, id, revision)
 }
+
 func (l *Library) change(ctx context.Context, q string, args ...any) error {
 	r, err := l.db.ExecContext(ctx, q, args...)
 	if err != nil {

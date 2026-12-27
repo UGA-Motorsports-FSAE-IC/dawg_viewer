@@ -3,7 +3,6 @@ package logfile
 import (
 	"bytes"
 	"fmt"
-	"os"
 	"path/filepath"
 	"testing"
 )
@@ -35,14 +34,10 @@ func BenchmarkLoad(b *testing.B) {
 		"long.csv": long.Bytes(),
 		"wide.csv": wide.Bytes(),
 	} {
-		path := filepath.Join(b.TempDir(), name)
-		if err := os.WriteFile(path, data, 0600); err != nil {
-			b.Fatal(err)
-		}
 		b.Run(name, func(b *testing.B) {
 			b.SetBytes(int64(len(data)))
 			for b.Loop() {
-				got, _, err := Load(path, Options{Hz: 50})
+				got, _, err := LoadBytes(data, filepath.Ext(name), Options{Hz: 50})
 				if err != nil || len(got.TimeMS) != 15000 || len(got.Columns) != 60 {
 					b.Fatalf("loading %s: %v", name, err)
 				}

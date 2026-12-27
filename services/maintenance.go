@@ -19,6 +19,7 @@ import (
 func (s *LogService) Maintenance() (maintenance.Snapshot, error) {
 	return s.maintenanceSnapshot(context.Background(), false)
 }
+
 func (s *LogService) SaveMaintenance(b maintenance.Book, label string) error {
 	l, err := s.sessionLibrary()
 	if err != nil {
@@ -29,6 +30,7 @@ func (s *LogService) SaveMaintenance(b maintenance.Book, label string) error {
 	}
 	return err
 }
+
 func (s *LogService) RecalculateMaintenance() error {
 	l, err := s.sessionLibrary()
 	if err != nil {
@@ -39,6 +41,7 @@ func (s *LogService) RecalculateMaintenance() error {
 	}
 	return err
 }
+
 func (s *LogService) MaintenanceHistory() ([]maintenance.Change, error) {
 	l, err := s.sessionLibrary()
 	if err != nil {
@@ -46,6 +49,7 @@ func (s *LogService) MaintenanceHistory() ([]maintenance.Change, error) {
 	}
 	return l.Changes(context.Background())
 }
+
 func (s *LogService) MaintenanceVersion(version int64) (maintenance.Book, error) {
 	l, err := s.sessionLibrary()
 	if err != nil {
@@ -60,6 +64,7 @@ func (s *LogService) wakeMaintenance() {
 	default:
 	}
 }
+
 func (s *LogService) maintenanceWorker(ctx context.Context) {
 	defer s.scanWG.Done()
 	for {
@@ -87,6 +92,7 @@ func usageKey(values ...any) string {
 	raw, _ := json.Marshal(values)
 	return fmt.Sprintf("%x", sha256.Sum256(raw))
 }
+
 func newUsageConfig(b maintenance.Book, v maintenance.Vehicle, profiles []config.Profile) usageConfig {
 	c := usageConfig{vehicle: v}
 	var cal string

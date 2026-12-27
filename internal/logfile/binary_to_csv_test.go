@@ -111,18 +111,18 @@ func TestSkipsCorruptFrame(t *testing.T) {
 	}
 }
 
-func TestBinToCSV(t *testing.T) {
+func TestConvertWritesUnknownIDsAndKeepsTheBin(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "2026-10-16_12-00-00_data3.bin")
 	src := append(header(map[uint8]string{11: "RPM"}), firmwareFrame(entries(3, 0))...)
 	if err := os.WriteFile(bin, src, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	csvPath, _, err := BinToCSV(bin)
+	converted, err := Convert(bin, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, _ := os.ReadFile(csvPath)
+	got, _ := os.ReadFile(converted.CSV)
 	want := "timestamp_ms,id,signal,value\n0,11,RPM,0\n1,12,UNKNOWN_12,1.5\n2,11,RPM,3\n"
 	if string(got) != want {
 		t.Fatalf("csv:\n%s", got)

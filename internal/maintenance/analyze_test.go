@@ -12,12 +12,14 @@ import (
 func testVehicle() Vehicle {
 	return Vehicle{ID: "car", Name: "Car", RPM: "RPM", Speed: "VSS", Unit: "mph", Running: 500, High: 3000, Coolant: "CLT1", Cold: 40, Hot: 80, Gear: "Gear", Throttle: "TPS1", Full: 95, Brake: "FBPS", Pressure: 5}
 }
+
 func near(t *testing.T, got, want float64) {
 	t.Helper()
 	if math.Abs(got-want) > 1e-9 || math.IsNaN(got) {
 		t.Fatalf("got %v want %v", got, want)
 	}
 }
+
 func TestSplitUsage(t *testing.T) {
 	const csv = `time,RPM,VSS,CLT1,Gear,TPS1,FBPS,OilPres,Lap
 s,rpm,km/h,C,,%,bar,bar,
@@ -50,6 +52,7 @@ s,rpm,km/h,C,,%,bar,bar,
 		t.Fatalf("%+v", r.Events)
 	}
 }
+
 func TestCountersAtInstallation(t *testing.T) {
 	const data = "time,RPM,Gear\n0,0,0\n1,1000,1\n2,1000,1\n"
 	r, err := Analyze(context.Background(), []byte(data), ".csv", logfile.Options{}, testVehicle(), nil, 10000, []int64{11000})
@@ -61,6 +64,7 @@ func TestCountersAtInstallation(t *testing.T) {
 		near(t, r.Segments[1].Values[k], 1)
 	}
 }
+
 func TestRawGapsAndCalibration(t *testing.T) {
 	const data = `timestamp_ms,id,signal,value
 0,1,RPM,0
@@ -83,6 +87,7 @@ func TestRawGapsAndCalibration(t *testing.T) {
 		t.Fatal("unknown speed recorded")
 	}
 }
+
 func TestBadClocksAndMissingObservations(t *testing.T) {
 	for _, data := range []string{"time,RPM\n1,1\n1,1\n", "time,RPM\n0,50\n8,60\n1,0\n", "timestamp_ms,id,signal,value\n5000,1,RPM,20\n0,1,RPM,1000\n"} {
 		if _, err := Analyze(context.Background(), []byte(data), ".csv", logfile.Options{}, testVehicle(), nil, 0, nil); err == nil {
@@ -97,6 +102,7 @@ func TestBadClocksAndMissingObservations(t *testing.T) {
 	near(t, r.Segments[0].Coverage["hours"], 0)
 	near(t, r.Segments[0].Values["km"], 20*1.609344/3600)
 }
+
 func TestUnzonedClockAndGPSSpeed(t *testing.T) {
 	const data = `time,VelNorth,VelEast
 2026-01-01 10:00:00,3,4

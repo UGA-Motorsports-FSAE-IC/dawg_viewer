@@ -107,7 +107,7 @@ func TestLoadServesColumnsOnce(t *testing.T) {
 	}
 
 	nextCalled := false
-	h := LogDataMiddleware(s)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { nextCalled = true }))
+	h := s.data.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { nextCalled = true }))
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, v.DataURL, nil))

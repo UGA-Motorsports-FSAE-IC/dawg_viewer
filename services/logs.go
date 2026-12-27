@@ -111,7 +111,7 @@ func (s *LogService) ServiceStartup(ctx context.Context, _ application.ServiceOp
 		ticker := time.NewTicker(15 * time.Second)
 		defer ticker.Stop()
 		for {
-			if err := s.SyncLogsFolder(); err != nil {
+			if err := s.syncLogsFolder(); err != nil {
 				log.Printf("session library scan: %v", err)
 			}
 			s.wakeMaintenance()
@@ -146,15 +146,12 @@ func (s *LogService) sessionLibrary() (*sessionlibrary.Library, error) {
 		}
 		s.library, s.libraryErr = sessionlibrary.Open(filepath.Join(dir.Path, "library"))
 	})
-	if s.libraryErr != nil {
-		return nil, s.libraryErr
-	}
-	return s.library, nil
+	return s.library, s.libraryErr
 }
 
 func (s *LogService) Sessions(deleted bool) ([]sessionlibrary.Session, error) {
 	if !deleted {
-		if err := s.SyncLogsFolder(); err != nil {
+		if err := s.syncLogsFolder(); err != nil {
 			return nil, err
 		}
 	}
@@ -165,8 +162,8 @@ func (s *LogService) Sessions(deleted bool) ([]sessionlibrary.Session, error) {
 	return l.List(context.Background(), deleted)
 }
 
-// SyncLogsFolder imports finalized CSVs and records their physical source.
-func (s *LogService) SyncLogsFolder() error {
+// syncLogsFolder imports finalized CSVs and records their physical source.
+func (s *LogService) syncLogsFolder() error {
 	s.scanMu.Lock()
 	defer s.scanMu.Unlock()
 	l, err := s.sessionLibrary()
@@ -191,64 +188,71 @@ func (s *LogService) SyncLogsFolder() error {
 	}
 	recording := s.live.Status().Recording
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".csv") || strings.EqualFold(filepath.Join(folder, entry.Name()), recording) {
+		path := filepath.Join(folder, entry.Name())
+		if entry.IsDir() || !strings.EqualFold(filepath.Ext(path), ".csv") || strings.EqualFold(path, recording) {
 			continue
 		}
-		path := filepath.Join(folder, entry.Name())
-		info, e := entry.Info()
-		if e != nil {
-			return e
+		info, err := entry.Info()
+		if err != nil {
+			return err
 		}
 		if time.Since(info.ModTime()) < 2*time.Second {
 			continue
 		}
-		ctx := context.Background()
-		tracked, e := l.Tracked(ctx, path, info.Size(), info.ModTime().UnixNano())
-		if e != nil {
-			return e
-		}
-		if tracked {
-			continue
-		}
-		id, e := l.SourceSession(ctx, path)
-		if e != nil {
-			return e
-		}
-		if id != "" {
-			deleted, e := l.IsDeleted(ctx, id)
-			if e != nil {
-				return e
-			}
-			if deleted {
-				continue
-			}
-		}
-		data, _, _, e := readSource(path, logfile.Options{})
-		if e != nil {
-			if err = l.SourceError(ctx, path, e); err != nil {
-				return err
-			}
-			continue
-		}
-		end, e := os.Stat(path)
-		if e != nil {
-			return e
-		}
-		if end.Size() != info.Size() || !end.ModTime().Equal(info.ModTime()) {
-			continue
-		}
-		session, e := l.ReplaceBytes(ctx, id, path, "folder", path, data)
-		if e != nil {
-			return e
-		}
-		if e = l.Track(ctx, path, end.Size(), end.ModTime().UnixNano(), session); e != nil {
-			return e
-		}
-		if e = l.ClearSourceError(ctx, path); e != nil {
-			return e
+		if err := syncFile(context.Background(), l, path, info); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// syncFile archives a file from the logs folder unless the library already has
+// it, its session was removed, or it is still being written.
+func syncFile(ctx context.Context, l *sessionlibrary.Library, path string, info os.FileInfo) error {
+	tracked, err := l.Tracked(ctx, path, info.Size(), info.ModTime().UnixNano())
+	if err != nil || tracked {
+		return err
+	}
+	id, err := l.SourceSession(ctx, path)
+	if err != nil {
+		return err
+	}
+	if id != "" {
+		deleted, err := l.IsDeleted(ctx, id)
+		if err != nil || deleted {
+			return err
+		}
+	}
+	data, _, _, err := readSource(path, logfile.Options{})
+	if err != nil {
+		return l.SourceError(ctx, path, err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !sameFile(info, after) {
+		return nil
+	}
+	_, err = archive(ctx, l, id, path, "folder", path, data, after)
+	return err
+}
+
+func sameFile(a, b os.FileInfo) bool {
+	return a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
+}
+
+// archive stores a file's bytes as a new revision and remembers which version
+// of the file they came from.
+func archive(ctx context.Context, l *sessionlibrary.Library, id, path, source, origin string, data []byte, info os.FileInfo) (sessionlibrary.Session, error) {
+	session, err := l.ReplaceBytes(ctx, id, path, source, origin, data)
+	if err != nil {
+		return session, err
+	}
+	if err := l.Track(ctx, path, info.Size(), info.ModTime().UnixNano(), session); err != nil {
+		return session, err
+	}
+	return session, l.ClearSourceError(ctx, path)
 }
 
 func (s *LogService) SessionHistory(id string) ([]sessionlibrary.Revision, error) {
@@ -352,17 +356,11 @@ func (s *LogService) recordSource(l *sessionlibrary.Library, path, source, origi
 	if err != nil {
 		return recordedSource{}, err
 	}
-	if before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
+	if !sameFile(before, after) {
 		return recordedSource{}, fmt.Errorf("%s changed during import", path)
 	}
-	session, err := l.ReplaceBytes(ctx, id, path, source, origin, data)
+	session, err := archive(ctx, l, id, abs, source, origin, data, after)
 	if err != nil {
-		return recordedSource{}, err
-	}
-	if err = l.Track(ctx, abs, after.Size(), after.ModTime().UnixNano(), session); err != nil {
-		return recordedSource{}, err
-	}
-	if err = l.ClearSourceError(ctx, abs); err != nil {
 		return recordedSource{}, err
 	}
 	return recordedSource{session, table, format}, nil
@@ -407,6 +405,7 @@ func (s *LogService) RenameSession(id, name string) error {
 	}
 	return l.Rename(context.Background(), id, name)
 }
+
 func (s *LogService) TrashSession(id string) error {
 	l, err := s.sessionLibrary()
 	if err != nil {
@@ -414,6 +413,7 @@ func (s *LogService) TrashSession(id string) error {
 	}
 	return l.Trash(context.Background(), id)
 }
+
 func (s *LogService) RestoreSession(id string) error {
 	l, err := s.sessionLibrary()
 	if err != nil {
@@ -421,6 +421,7 @@ func (s *LogService) RestoreSession(id string) error {
 	}
 	return l.Restore(context.Background(), id)
 }
+
 func (s *LogService) SelectSessionRevision(id string, revision int) error {
 	l, err := s.sessionLibrary()
 	if err != nil {
@@ -434,34 +435,6 @@ type SessionSummary struct {
 	Rows     int      `json:"rows"`
 	Duration float64  `json:"duration"`
 	Channels []string `json:"channels"`
-}
-
-type SessionComparison struct {
-	Left           SessionSummary `json:"left"`
-	Right          SessionSummary `json:"right"`
-	SharedChannels []string       `json:"sharedChannels"`
-}
-
-func (s *LogService) CompareSessions(leftID, rightID string) (SessionComparison, error) {
-	left, err := s.InspectSession(leftID)
-	if err != nil {
-		return SessionComparison{}, err
-	}
-	right, err := s.InspectSession(rightID)
-	if err != nil {
-		return SessionComparison{}, err
-	}
-	available := map[string]bool{}
-	for _, name := range right.Channels {
-		available[name] = true
-	}
-	out := SessionComparison{Left: left, Right: right, SharedChannels: []string{}}
-	for _, name := range left.Channels {
-		if available[name] {
-			out.SharedChannels = append(out.SharedChannels, name)
-		}
-	}
-	return out, nil
 }
 
 func (s *LogService) InspectSession(id string) (SessionSummary, error) {
@@ -626,7 +599,7 @@ func (s *LogService) FinishRemote() error {
 }
 
 func (s *LogService) LocalLogs() ([]LocalLog, error) {
-	if err := s.SyncLogsFolder(); err != nil {
+	if err := s.syncLogsFolder(); err != nil {
 		return nil, err
 	}
 	t, err := s.live.target()

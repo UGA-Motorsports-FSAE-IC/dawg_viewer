@@ -71,12 +71,6 @@ export interface SavedTrack {
     "modified": number;
 }
 
-export interface SessionComparison {
-    "left": SessionSummary;
-    "right": SessionSummary;
-    "sharedChannels": string[] | null;
-}
-
 export interface SessionSummary {
     "id": string;
     "rows": number;
