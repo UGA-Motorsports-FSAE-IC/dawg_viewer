@@ -14,6 +14,7 @@ import { useCar } from '../data/car'
 import { channelTitle, type Channel, type Session } from '../data/session'
 import { mapColumn } from '../data/columns'
 import { drawAxes, mountCanvas, plotFrame, SLOT_COLORS } from '../plot/canvas'
+import { createDots } from '../plot/dots'
 import type { ViewSync } from '../plot/sync'
 import type { LayoutAction, Panel } from '../state/layout'
 import type { XView } from '../viewer/xview'
@@ -138,6 +139,7 @@ export const AeroPanel = memo(function AeroPanel({
       return cached
     }
 
+    const dots = createDots()
     const base = mountCanvas(host, (ctx, w, h) => {
       const sets = view.visible(sync.range())
       const { bins, fit } = analyse(sets)
@@ -179,16 +181,14 @@ export const AeroPanel = memo(function AeroPanel({
       const stride = Math.max(1, Math.ceil(count / MAX_POINTS))
       const one = sets.length === 1
       sets.forEach((s) => {
-        ctx.fillStyle = one ? '#60a5fa' : SLOT_COLORS[s.slot % SLOT_COLORS.length]
-        ctx.globalAlpha = 0.25
+        dots.begin(f)
         for (let i = s.start; i <= s.end; i += stride) {
           const v = speed[i]
           const a = g[i]
-          if (!Number.isFinite(v) || !Number.isFinite(a)) continue
-          ctx.fillRect(px(v) - 1, py(a) - 1, 2, 2)
+          if (Number.isFinite(v) && Number.isFinite(a)) dots.add(px(v), py(a))
         }
+        dots.paint(ctx, one ? '#60a5fa' : SLOT_COLORS[s.slot % SLOT_COLORS.length], 0.25)
       })
-      ctx.globalAlpha = 1
 
       const curve = (color: string, dash: number[], fn: (v: number) => number) => {
         ctx.strokeStyle = color

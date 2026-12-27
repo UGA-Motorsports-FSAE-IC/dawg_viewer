@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, type Dispatch } from 'react'
 import { channelTitle, type Channel, type Session } from '../data/session'
 import { GG_BINS, GG_PERCENTILE, ggEnvelope, type GGEnvelope } from '../analysis/gg'
 import { drawAxes, mountCanvas, padRange, plotFrame, SLOT_COLORS } from '../plot/canvas'
+import { createDots } from '../plot/dots'
 import type { ViewSync } from '../plot/sync'
 import type { LayoutAction, Panel } from '../state/layout'
 import type { XView } from '../viewer/xview'
@@ -62,6 +63,7 @@ export const XYPanel = memo(function XYPanel({
       return g
     }
 
+    const dots = createDots()
     const base = mountCanvas(host, (ctx, w, h) => {
       const sets = view.visible(sync.range())
       let x0 = Infinity
@@ -164,20 +166,19 @@ export const XYPanel = memo(function XYPanel({
       const overlaid = view.mode === 'distance' && !one
       const isRef = (slot: number) => overlaid && slot === 0
       sets.forEach((s) => {
-        ctx.fillStyle = isRef(s.slot)
+        const color = isRef(s.slot)
           ? '#9a9aa1'
           : one
             ? yc.color
             : SLOT_COLORS[s.slot % SLOT_COLORS.length]
-        ctx.globalAlpha = isRef(s.slot) ? 0.3 : one ? 0.35 : 0.5
+        dots.begin(f)
         for (let i = s.start; i <= s.end; i += stride) {
           const x = xc.data[i]
           const y = yc.data[i]
-          if (!Number.isFinite(x) || !Number.isFinite(y)) continue
-          ctx.fillRect(px(x) - 1, py(y) - 1, 2, 2)
+          if (Number.isFinite(x) && Number.isFinite(y)) dots.add(px(x), py(y))
         }
+        dots.paint(ctx, color, isRef(s.slot) ? 0.3 : one ? 0.35 : 0.5)
       })
-      ctx.globalAlpha = 1
 
       const summary: string[] = []
       if (equal && showEnvelope && compare?.kind === 'gg') {

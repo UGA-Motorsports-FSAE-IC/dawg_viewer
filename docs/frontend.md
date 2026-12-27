@@ -107,6 +107,11 @@ hooks, and the "same range" check stops the echo.
   further in), in the colour of its first trace, with `niceTicks` for round
   values. Drawing them inside keeps the plot area the same as the other
   plots'. They have no tick marks, which read as minus signs.
+- A line with at least one sample per pixel column in view is drawn by
+  `denseLines` (plot/denseLine.ts), which fills one bar per column from its
+  lowest to its highest sample. Stroking the same path costs many times more,
+  because every sample adds a join. Sparse lines, and dashed ones (overlaid
+  laps), are still stroked by uPlot; `linePath` decides which.
 - `limitBands` (plot/limitBands.ts) shades the part of a scale past a series'
   warn/crit limits and draws a dashed line at each limit, under the traces.
   Only the first scale with limits is drawn; bands from two scales overlap
@@ -402,10 +407,12 @@ XY, histogram and map panels draw on canvases rather than uPlot: XY needs no
 x-sorted data and the map needs equal scales. Each uses two canvases, a base
 redrawn when the range changes and a cursor layer redrawn at pointer rate, and
 both repaint at most once per animation frame. The XY panel draws at most
-40,000 points (striding beyond that, which looks the same at panel size);
-when both axes are accelerations it uses equal scales and grip circles (a G-G
-diagram). While the range is changing (wheel zoom, dragging the slide bar)
-the G-G envelope from the previous range is reused and recomputed 160 ms after
+40,000 points (striding beyond that, which looks the same at panel size). The
+XY and Aero panels draw their dots with `createDots` (plot/dots.ts), which
+counts dots per pixel and paints one image. When both axes are accelerations
+it uses equal scales and grip circles (a G-G diagram). While the range is
+changing (wheel zoom, dragging the slide bar) the G-G envelope from the
+previous range is reused and recomputed 160 ms after
 the range settles.
 
 The map projects GPS to metres around the track's centre (equirectangular is
