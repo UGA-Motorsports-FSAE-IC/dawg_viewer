@@ -2,9 +2,9 @@ import uPlot from 'uplot'
 import type { ViewSync } from './sync'
 import { selectKth } from '../analysis/stats'
 import type { Limits } from '../data/limits'
+import { denseLines, linePath } from './denseLine'
 import { innerAxes } from './innerAxes'
 import { limitBands } from './limitBands'
-import { linePath } from './linePath'
 import { valueTags } from './valueTags'
 import { wheelStep } from './wheelStep'
 
@@ -320,6 +320,7 @@ export function mountPlot(host: HTMLElement, opts: PlotOptions): MountedPlot {
       plugins: [
         wheelZoom(opts.bounds, minSpan),
         limitBands(series),
+        denseLines(series.map((s) => s.color)),
         innerAxes(
           units.slice(2).map((unit) => ({
             unit,
