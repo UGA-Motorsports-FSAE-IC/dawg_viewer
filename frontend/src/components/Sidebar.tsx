@@ -41,6 +41,7 @@ interface Props {
   selection: LapSelection
   onSelection: (s: LapSelection) => void
   onZoomLap: (lap: Lap) => void
+  onExportLap: (lap: Lap) => void
   overlay: boolean
   onOverlay: (on: boolean) => void
   onClose: () => void
@@ -111,6 +112,7 @@ function LapsTab({
   selection,
   onSelection,
   onZoomLap,
+  onExportLap,
   overlay,
   onOverlay,
 }: Props) {
@@ -313,6 +315,7 @@ function LapsTab({
                 <th className="w-8 text-right font-normal" title="Reference lap">
                   Ref
                 </th>
+                <th className="w-9" />
               </tr>
             </thead>
             <tbody>
@@ -366,6 +369,17 @@ function LapsTab({
                         }
                         className="accent-red-500"
                       />
+                    </td>
+                    <td className="text-right">
+                      <button
+                        type="button"
+                        className="text-zinc-500 underline-offset-2 hover:text-zinc-200 hover:underline"
+                        aria-label={`Export lap ${l.label}`}
+                        title="Save every channel for this lap to a CSV file"
+                        onClick={() => onExportLap(l)}
+                      >
+                        CSV
+                      </button>
                     </td>
                   </tr>
                 )

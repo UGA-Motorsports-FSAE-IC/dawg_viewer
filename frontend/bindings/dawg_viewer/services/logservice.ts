@@ -96,6 +96,14 @@ export function RestoreSession(id: string): $CancellablePromise<void> {
     return $Call.ByID(1677382317, id);
 }
 
+/**
+ * SaveCSV asks where to save text and writes it there. It returns the chosen
+ * path, or "" if the dialog was canceled.
+ */
+export function SaveCSV(name: string, text: string): $CancellablePromise<string> {
+    return $Call.ByID(4027398094, name, text);
+}
+
 export function SaveMaintenance(b: maintenance$0.Book, label: string): $CancellablePromise<void> {
     return $Call.ByID(1922728945, b, label);
 }

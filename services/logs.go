@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -648,11 +649,34 @@ func (s *LogService) PickFile() (string, error) {
 			dialog.SetDirectory(t.logsDir)
 		}
 	}
-	path, err := dialog.PromptForSingleSelection()
+	return chosenPath(dialog.PromptForSingleSelection())
+}
+
+// chosenPath reports a canceled file dialog as an empty path; Windows returns
+// it as an error.
+func chosenPath(path string, err error) (string, error) {
 	if err != nil && strings.Contains(strings.ToLower(err.Error()), "cancelled by user") {
 		return "", nil
 	}
 	return path, err
+}
+
+// SaveCSV asks where to save text and writes it there. It returns the chosen
+// path, or "" if the dialog was canceled.
+func (s *LogService) SaveCSV(name, text string) (string, error) {
+	path, err := chosenPath(application.Get().Dialog.SaveFileWithOptions(&application.SaveFileDialogOptions{
+		Title:                "Save as CSV",
+		Filename:             name,
+		Filters:              []application.FileFilter{{DisplayName: "CSV (*.csv)", Pattern: "*.csv"}},
+		CanCreateDirectories: true,
+	}).PromptForSingleSelection())
+	if err != nil || path == "" {
+		return "", err
+	}
+	return path, logfile.WriteFile(path, func(w io.Writer) error {
+		_, err := io.WriteString(w, text)
+		return err
+	})
 }
 
 func (s *LogService) Load(path string) (*ViewerLog, error) {

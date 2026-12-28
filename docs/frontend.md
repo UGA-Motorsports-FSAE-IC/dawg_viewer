@@ -460,7 +460,9 @@ and the Sim tab's lap map.
 - Laps: lap table (best lap in purple, Δ to best, max speed), tick laps to
   overlay and pick the reference, start/finish and splits "at cursor". The
   cursor is the last position the pointer was over a plot, since moving to
-  the button leaves the plot.
+  the button leaves the plot. CSV on a lap saves it through
+  `viewer/lapCsv.ts`, which writes every channel over the lap's samples; the
+  sample on the finish line goes to the next lap, as in the Lap Number channel.
 - Stats: min, average and max over the part in view for every channel on the
   worksheet's time plots (per lap when overlaying). The range label follows
   the zoom every frame; the figures are recomputed once the range has held

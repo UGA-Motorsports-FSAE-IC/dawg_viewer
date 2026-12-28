@@ -216,6 +216,9 @@ func TestLoadCSVFormats(t *testing.T) {
 		"byte order mark": {
 			in:      "\uFEFFtimestamp_ms,RPM\n0,1\n10,2\n",
 			columns: "RPM", units: "", times: []float64{0, 10}, first: 1},
+		"lap exported from the Viewer": {
+			in:      "\uFEFFtimestamp_ms,RadTemp,\"Odd, \"\"name\"\"\",Lap Time\nms,°F,,s\n2000,,3,0\n3000,13,4,1\n",
+			columns: "RadTemp,Odd, \"name\",Lap Time", units: "°F,,s", times: []float64{2000, 3000}, first: 13},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -24,6 +24,7 @@ import { UndoToast } from '../components/UndoToast'
 import { useUndoClose } from '../components/useUndoClose'
 import { WorksheetTabs } from '../components/WorksheetTabs'
 import { XYPanel } from '../components/XYPanel'
+import type { Lap } from '../analysis/track'
 import { channelTitle, type Channel, type Session } from '../data/session'
 import { mathDefs, newMathId, useTrack } from '../state/analysis'
 import { importSetup as importSetupFile } from '../state/session'
@@ -39,6 +40,7 @@ import { useViewerWorkbook } from '../viewer/useViewerWorkbook'
 import { useViewerNavigation } from '../viewer/useViewerNavigation'
 import { useRecalibration } from '../viewer/useRecalibration'
 import { info as liveInfo, useInfo } from '../live/connection'
+import { exportLap } from '../viewer/lapCsv'
 import { viewerReadings } from '../viewer/readings'
 import { SIM_GROUP } from '../viewer/simChannels'
 import { sampleNear } from '../viewer/xview'
@@ -295,6 +297,17 @@ function LoadedLog({
       setNotice(`Couldn't import: ${errorText(e)}`)
     }
   }
+  const saveLap = useCallback(
+    async (lap: Lap) => {
+      try {
+        const path = await exportLap(session, laps, lap)
+        if (path) setNotice(`Saved ${path.split(/[\\/]/).pop()}`)
+      } catch (e) {
+        setNotice(`Couldn't export the lap: ${errorText(e)}`)
+      }
+    },
+    [session, laps],
+  )
   const generatePercent = (panel: Panel, id: string, min: number, max: number) => {
     const ch = session.byId.get(id)
     if (!ch) return
@@ -611,6 +624,7 @@ function LoadedLog({
             selection={selection}
             onSelection={setSelection}
             onZoomLap={zoomLap}
+            onExportLap={saveLap}
             overlay={overlayOn && dView != null}
             onOverlay={setOverlayOn}
             onClose={() => sidePanelOpen.set(false)}

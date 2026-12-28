@@ -286,16 +286,17 @@ func Convert(binPath string, opts Options) (*Converted, error) {
 
 	base := strings.TrimSuffix(binPath, ".bin")
 	c := &Converted{CSV: base + ".csv", Normalized: base + "_Normalized.csv", Table: table}
-	if err := writeFile(c.CSV, func(w io.Writer) error { return WriteCSV(w, log) }); err != nil {
+	if err := WriteFile(c.CSV, func(w io.Writer) error { return WriteCSV(w, log) }); err != nil {
 		return nil, err
 	}
-	if err := writeFile(c.Normalized, func(w io.Writer) error { return WriteTableCSV(w, c.Table) }); err != nil {
+	if err := WriteFile(c.Normalized, func(w io.Writer) error { return WriteTableCSV(w, c.Table) }); err != nil {
 		return nil, err
 	}
 	return c, nil
 }
 
-func writeFile(path string, write func(io.Writer) error) error {
+// WriteFile replaces path only once write has succeeded.
+func WriteFile(path string, write func(io.Writer) error) error {
 	f, err := os.Create(path + ".tmp")
 	if err != nil {
 		return err

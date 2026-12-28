@@ -72,6 +72,7 @@ names: `live:frame`, `live:status`, `live:channels`; they're registered with
   the declared length and frontend size check reject incomplete data. Canceled requests stop at the next chunk. This protocol
   avoids base64 JSON and preserves float64 GPS precision.
 - `LocalLogs`, `ConvertLocal`, `PickFile` (native file dialog),
+  `SaveCSV` (native save dialog, then writes the text it was given),
   `LogsFolder`, `OpenLogsFolder`.
 
 `AssetMiddleware` chains the two handlers that answer frontend `fetch`/image
